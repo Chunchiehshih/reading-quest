@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>國中閱讀學習站</title>
+<meta name="claude:search" content="國中閱讀學習站：國中國文閱讀理解的練習網站，收錄課本習作、考卷、學力測驗三類文章，文言文、白話文、新詩、議論文、資訊文本都有。學生每篇讀三遍（先讀原文，再點字詞看注釋和語譯，最後看分段結構與加粗的重點），接著做結構填空和心智圖填空、寫下學到什麼，再回答選擇題。教師端可以看解答、投影文章、建立線上班級收學生的紀錄。版面是稿紙方格底配靛藍與朱紅印章。A junior high Chinese reading comprehension site with three-pass reading, cloze outlines, mind maps and quizzes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@400;700&display=swap">
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <button class="brand" data-action="nav" data-view="home" aria-label="回到文章庫">
+      <span class="brand-seal" aria-hidden="true">讀</span>
+      <span class="brand-name">國中閱讀學習站</span>
+    </button>
+    <nav class="mainnav" aria-label="主選單">
+      <button data-action="nav" data-view="home">文章庫</button>
+      <button data-action="nav" data-view="journey">我的歷程</button>
+      <button data-action="nav" data-view="teacher" id="navTeacher">教師端</button>
+    </nav>
+    <button class="who" data-action="nav" data-view="profile" id="whoChip">選擇學生</button>
+  </div>
+</header>
+<main id="app" class="shell"></main>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="config.js"></script>
+<script src="../vendor/qrcode.js"></script>
+<script src="data.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
