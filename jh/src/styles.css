@@ -142,6 +142,7 @@ p { margin: 0; }
 .chip.c2 { color: var(--c2); border-color: var(--c2); }
 .chip.c3 { color: var(--c3); border-color: var(--c3); }
 .chip.c4 { color: var(--c4); border-color: var(--c4); }
+.chip.c5 { color: var(--seal); border-color: var(--seal); }
 .chip.good { color: var(--good); border-color: var(--good); }
 .chip.bad { color: var(--bad); border-color: var(--bad); }
 .chip.solid { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
@@ -459,8 +460,66 @@ body.project .shell { max-width: 1400px; }
 body.project .reading { font-size: calc(1.7rem * var(--fs)); line-height: 2.1; }
 body.project .topbar { position: static; }
 
+/* ---------- 深度提問 */
+details.tips { border: 1.5px dashed var(--rule-strong); border-radius: 10px; background: var(--paper); }
+details.tips > summary { cursor: pointer; padding: 8px 14px; font-weight: 500; font-size: .92rem; }
+details.tips ol { margin: 0; padding: 0 14px 12px 2.6em; line-height: 1.85; }
+.deep-q textarea.big { min-height: 128px; }
+.deep-count { align-self: flex-end; }
+
+/* ---------- 學習單：畫面上是一張紙，列印出來就是這張紙。紙永遠是白底，不跟著深色模式變 */
+.ws-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.paper {
+  --paper: #f3f3ee; --sheet: #ffffff; --ink: #1f2430; --ink-soft: #5a6170; --rule: #d9d7cc; --rule-strong: #9d998b;
+  --accent: #2d5b8c; --accent-ink: #ffffff; --accent-soft: #dfe8f2; --seal: #c23b26; --evidence: #fff3c4;
+  --good: #23784a; --good-soft: #dff1e6; --bad: #b3361f; --bad-soft: #f8e1dc;
+  --c1: #2e6fab; --c2: #2c7656; --c3: #a8670f; --c4: #7a4e9e;
+  color-scheme: light; background: #fff; color: var(--ink); border: 1.5px solid var(--rule-strong); border-radius: 4px;
+  box-shadow: var(--shadow); width: 100%; max-width: 820px; margin: 0 auto; padding: clamp(18px, 5vw, 44px);
+  display: flex; flex-direction: column; gap: 20px; min-width: 0;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.ws-head { display: flex; flex-direction: column; gap: 6px; border-bottom: 2.5px solid var(--ink); padding-bottom: 12px; }
+.ws-head h1 { font-size: 1.7rem; }
+.ws-head h1 small { font-size: .55em; font-weight: 400; color: var(--ink-soft); font-family: var(--f-ui); }
+.ws-head .by { color: var(--ink-soft); font-size: .86rem; }
+.ws-info { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 6px; }
+.ws-info u { display: inline-block; min-width: 5.5em; min-height: 1.5em; border-bottom: 1.2px solid var(--ink); text-decoration: none; padding: 0 6px; text-align: center; vertical-align: bottom; }
+.ws-score { font-size: .94rem; }
+.ws-score .muted { margin-left: .6em; }
+.ws-sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ws-sec > h2 { font-size: 1.16rem; display: flex; gap: 4px 10px; align-items: baseline; flex-wrap: wrap; }
+.ws-sec > h2 small { font-family: var(--f-ui); font-weight: 400; font-size: .8rem; color: var(--ink-soft); }
+.paper .reading { padding: 0; border: 0; box-shadow: none; background: none; }
+.ws-rate { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+.ws-rate .lab { font-weight: 700; min-width: 4em; }
+.ws-bank { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: baseline; border: 1.2px dashed var(--rule-strong); border-radius: 8px; padding: 8px 12px; }
+.ws-bank b { margin-right: 6px; }
+.ws-bank span { border: 1px solid var(--rule-strong); border-radius: 999px; padding: 0 10px; }
+.blank.wsb { background: none; min-width: 5.4em; border-radius: 0; border-bottom-width: 1.5px; justify-content: flex-start; align-items: flex-end; padding: 0 2px; }
+.blank.wsb .num { font-size: .68em; color: var(--ink-soft); }
+.ws-lines { display: flex; flex-direction: column; }
+.ws-lines i { display: block; height: 2.1em; border-bottom: 1px solid var(--rule-strong); }
+.ws-q, .ws-mc { display: flex; flex-direction: column; gap: 6px; }
+.ws-q + .ws-q, .ws-mc + .ws-mc { margin-top: 12px; }
+.ws-qt { font-size: 1.05rem; line-height: 1.8; }
+.ws-qt .chip { vertical-align: 2px; }
+.ws-tips { margin: 0; padding-left: 1.5em; color: var(--ink-soft); font-size: .9rem; line-height: 1.7; }
+.ws-ans { font-family: var(--f-read); line-height: 1.9; border-left: 3px solid var(--accent); padding: 2px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-guide { font-size: .92rem; line-height: 1.75; background: var(--evidence); border-radius: 6px; padding: 6px 10px; }
+.ws-res { font-size: .88rem; font-weight: 500; }
+.ws-res.good { color: var(--good); }
+.ws-res.half { color: var(--c3); }
+.ws-res.bad { color: var(--bad); }
+.ws-foot { font-size: .78rem; color: var(--ink-soft); border-top: 1px solid var(--rule); padding-top: 8px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
 @media print {
-  body { background: #fff; }
+  @page { margin: 14mm 13mm; }
+  body { background: #fff; background-image: none; }
   .topbar, .stage-foot, .steps, .toast, .no-print { display: none !important; }
   .sheet { box-shadow: none; }
+  .shell { padding: 0; max-width: none; }
+  .paper { border: 0; box-shadow: none; padding: 0; max-width: none; }
+  .ws-q, .ws-mc, .fill-row, .mm-branch, .ws-rate, .ws-bank, .ws-head { break-inside: avoid; }
+  .ws-sec > h2 { break-after: avoid; }
 }

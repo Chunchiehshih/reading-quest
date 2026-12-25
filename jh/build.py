@@ -14,6 +14,7 @@ p = lambda *a: os.path.join(ROOT, *a)
 
 CATEGORIES = {"textbook", "exam", "test"}
 GENRES = {"classical", "prose", "poem", "argue", "info"}
+THEMES = ["人生觀", "學習觀", "生命", "孝心", "思考"]
 NOTE = re.compile(r"\[\[(.+?)\]\]")
 BLANK = re.compile(r"\{(.+?)\}")
 
@@ -27,7 +28,7 @@ def sentences(lesson):
 
 def check(lesson, name):
     errs = []
-    need = ["id", "title", "source", "category", "genre", "sections", "notes", "structFill", "mindmap", "reflect", "questions"]
+    need = ["id", "title", "source", "category", "genre", "sections", "notes", "structFill", "mindmap", "reflect", "questions", "deep"]
     for k in need:
         if k not in lesson:
             errs.append("缺少欄位 %s" % k)
@@ -76,6 +77,17 @@ def check(lesson, name):
         for k in ("q", "h", "e"):
             if not q.get(k):
                 errs.append("第 %d 題缺少 %s" % (i, k))
+    deep = lesson["deep"]
+    if not 2 <= len(deep) <= 4:
+        errs.append("深度提問建議 2 到 4 題，現在是 %d 題" % len(deep))
+    for i, d in enumerate(deep, 1):
+        if d.get("k") not in THEMES:
+            errs.append("深度提問第 %d 題的主題 k 必須是：%s" % (i, "、".join(THEMES)))
+        for k in ("q", "guide"):
+            if not d.get(k):
+                errs.append("深度提問第 %d 題缺少 %s" % (i, k))
+        if not 2 <= len(d.get("tips", [])) <= 4:
+            errs.append("深度提問第 %d 題的思考提示 tips 要有 2 到 4 個" % i)
     if os.path.splitext(os.path.basename(name))[0] != lesson["id"]:
         errs.append("檔名和 id 不一致")
     return errs

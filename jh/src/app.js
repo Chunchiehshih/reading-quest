@@ -16,12 +16,18 @@
   var GENRE_NAME = { classical: "文言文", prose: "白話文", poem: "新詩", argue: "議論文", info: "資訊文本" };
   var STAGES = [
     ["r1", "一讀", "原文"], ["r2", "二讀", "注釋語譯"], ["r3", "三讀", "結構重點"],
-    ["sf", "結構", "填空"], ["mm", "心智圖", "填空"], ["learn", "我學到", ""], ["quiz", "選擇題", ""], ["done", "完成", ""]
+    ["sf", "結構", "填空"], ["mm", "心智圖", "填空"], ["learn", "我學到", ""], ["quiz", "選擇題", ""], ["think", "深度提問", ""], ["done", "完成", ""]
   ];
   var RATES = ["幾乎看不懂", "懂一半", "大致懂了", "完全懂了"];
   var VERSIONS = [["plain", "原文版"], ["struct", "分段結構版"], ["bold", "重點加粗版"], ["both", "結構＋重點"]];
   var LETTERS = ["A", "B", "C", "D"];
   var FS = [0.9, 1, 1.14, 1.3];
+  // 深度提問的五個主題，和每題至少要寫的字數
+  var THEMES = ["人生觀", "學習觀", "生命", "孝心", "思考"];
+  var THEME_CLS = { "人生觀": "c1", "學習觀": "c2", "生命": "c3", "孝心": "c5", "思考": "c4" };
+  var DEEP_MIN = 20;
+  // 嵌在別的網頁裡（例如 Claude 的預覽框）時叫不出列印視窗，就不顯示列印按鈕
+  var IN_FRAME = !!window.claude || (function () { try { return window.self !== window.top; } catch (e) { return true; } })();
 
   // ------------------------------------------------------------ storage
   var memoryOnly = false;
@@ -56,14 +62,14 @@
     return {
       stage: "r1", started: Date.now(), finished: null,
       r1: { rate: null, t0: Date.now() }, r2: { seen: {} }, r3: { rate: null },
-      sf: newFill(), mm: newFill(), learn: { text: "" }, quiz: { i: 0, ans: {} }
+      sf: newFill(), mm: newFill(), learn: { text: "" }, quiz: { i: 0, ans: {} }, think: { ans: {} }
     };
   }
   function newFill() { return { fills: {}, locked: {}, bad: {}, first: null, checks: 0, shown: {}, done: false, active: 0 }; }
 
   // ------------------------------------------------------------ helpers
   var app = document.getElementById("app");
-  var view = { name: "home", cat: "all", genre: "all", lessonId: null, stage: null, ver: "both", notesOn: true, allTr: false, preview: false, teacherTab: "texts", tLesson: null, open: {} };
+  var view = { name: "home", cat: "all", genre: "all", theme: "all", lessonId: null, stage: null, ver: "both", notesOn: true, allTr: false, preview: false, teacherTab: "texts", tLesson: null, open: {} };
   var previewProgress = null;
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -261,7 +267,10 @@
     while ((m = BLANK_RE.exec(text))) {
       out += esc(text.slice(last, m.index));
       var i = counter.n++;
-      if (reveal) out += '<span class="blank ok">' + esc(m[1]) + "</span>";
+      // reveal: true 顯示答案；"paper" 是學習單上的空格；{ first } 顯示答案並標出第一次有沒有填對
+      if (reveal === "paper") out += '<span class="blank wsb"><span class="num">' + (i + 1) + "</span></span>";
+      else if (reveal && reveal.first) out += '<span class="blank ' + (reveal.first[i] ? "ok" : "shown") + '">' + esc(m[1]) + "</span>";
+      else if (reveal) out += '<span class="blank ok">' + esc(m[1]) + "</span>";
       else {
         var filled = st.fills[i] != null, cls = "blank" + (st.locked[i] ? (st.shown[i] ? " shown" : " ok") : "") + (st.bad[i] && !filled ? " bad" : "") + (!st.done && st.active === i && !st.locked[i] ? " active" : "");
         out += '<button class="' + cls + '" data-action="blank" data-i="' + i + '"' + (st.locked[i] ? " disabled" : "") + ' aria-label="第 ' + (i + 1) + " 格" + (filled ? "：" + esc(spec.bank[st.fills[i]]) : "，還沒填") + '">' +
@@ -415,11 +424,12 @@
     var head = '<header class="sheet lesson-head"><div><div class="row" style="gap:6px">' + chipsOf(lesson) + (view.preview ? '<span class="chip solid">教師試做・不記錄</span>' : "") + "</div><h1>" + esc(lesson.title) + "</h1>" +
       '<p class="by">' + esc([lesson.sub, lesson.author].filter(Boolean).join("・")) + "</p></div>" +
       '<div class="row no-print">' + fsCtl() + '<button class="btn small" data-action="nav" data-view="' + (view.preview ? "teacher" : "home") + '">' + (view.preview ? "回教師端" : "回文章庫") + "</button></div></header>";
-    var body = { r1: stageR1, r2: stageR2, r3: stageR3, sf: stageSF, mm: stageMM, learn: stageLearn, quiz: stageQuiz, done: stageDone }[view.stage](lesson, p);
+    var body = { r1: stageR1, r2: stageR2, r3: stageR3, sf: stageSF, mm: stageMM, learn: stageLearn, quiz: stageQuiz, think: stageThink, done: stageDone }[view.stage](lesson, p);
     app.innerHTML = '<div class="stack">' + head + stepsHTML(p) + body + "</div>";
     centerStep();
     if (view.stage === "r1") startR1Timer(lesson, p);
     if (view.stage === "learn") bindLearn(lesson, p);
+    if (view.stage === "think") bindThink(lesson, p);
   }
   function intro(eyebrow, title, text) {
     return '<div class="stage-intro"><span class="eyebrow">' + eyebrow + "</span><h2>" + title + "</h2>" + (text ? "<p>" + text + "</p>" : "") + "</div>";
@@ -552,13 +562,57 @@
     if (st.answered >= n && p.quiz.i >= n) {
       return intro("檢核・選擇題", "全部作答完成", "下面是你的作答和解析。") +
         '<div class="sheet panel">' + lesson.questions.map(function (q, i) { return '<div class="review-q">' + questionHTML(lesson, p, i, true) + "</div>"; }).join("") + "</div>" +
-        '<div class="sheet panel stage-foot"><div class="row"><button class="btn primary" data-action="go" data-stage="done">看結果 →</button></div></div>';
+        '<div class="sheet panel stage-foot"><div class="row"><button class="btn primary" data-action="go" data-stage="think">下一步：深度提問 →</button></div></div>';
     }
     var i = Math.min(p.quiz.i, n - 1), a = p.quiz.ans[i] || { done: false };
     return intro("檢核・選擇題", "回到文本找證據，再作答", "每題有兩次機會。第一次答錯會給提示，請回文章找線索再選。") +
       refHTML(lesson, "回文章找答案") +
       '<div class="sheet panel" id="quizPanel"><div class="spread"><span class="muted small tnum">第 ' + (i + 1) + " / " + n + " 題</span>" + dotsHTML(lesson, p, i) + "</div>" + questionHTML(lesson, p, i, false) + "</div>" +
-      '<div class="sheet panel stage-foot"><div class="row"><button class="btn primary" data-action="next-q"' + (a.done ? "" : " disabled") + ">" + (i === n - 1 ? "看結果 →" : "下一題 →") + '</button><span class="muted small">' + (a.done ? "" : "選一個最適合的答案。") + "</span></div></div>";
+      '<div class="sheet panel stage-foot"><div class="row"><button class="btn primary" data-action="next-q"' + (a.done ? "" : " disabled") + ">" + (i === n - 1 ? "下一步：深度提問 →" : "下一題 →") + '</button><span class="muted small">' + (a.done ? "" : "選一個最適合的答案。") + "</span></div></div>";
+  }
+
+  // 深度提問：沒有標準答案的開放題，把文章和自己的生活、想法連起來
+  function deepOf(lesson) { return lesson.deep || []; }
+  function thinkOf(p) { return p.think || (p.think = { ans: {} }); }
+  function themeChip(k) { return '<span class="chip ' + (THEME_CLS[k] || "") + '">' + esc(k) + "</span>"; }
+  function themesOf(lesson) {
+    var seen = {}, out = [];
+    deepOf(lesson).forEach(function (d) { if (!seen[d.k]) { seen[d.k] = 1; out.push(d.k); } });
+    return out.sort(function (a, b) { return THEMES.indexOf(a) - THEMES.indexOf(b); });
+  }
+  function deepLeft(lesson, p) {
+    var ans = thinkOf(p).ans;
+    return deepOf(lesson).filter(function (d, i) { return learnLen(ans[i]) < DEEP_MIN; }).length;
+  }
+  function stageThink(lesson, p) {
+    var ans = thinkOf(p).ans;
+    return intro("學習單・深度提問", "把文章和自己連起來", "這幾題沒有標準答案。先回文章找根據，再寫出你自己的想法和理由，每題至少寫 " + DEEP_MIN + " 個字。") +
+      refHTML(lesson, "回文章找根據") +
+      deepOf(lesson).map(function (d, i) {
+        return '<div class="sheet panel deep-q"><div class="row" style="gap:6px"><span class="chip solid">第 ' + (i + 1) + " 題</span>" + themeChip(d.k) + "</div>" +
+          '<p class="q-stem">' + esc(d.q) + "</p>" +
+          ((d.tips || []).length ? '<details class="tips"' + (view.open["tip" + i] ? " open" : "") + ' data-toggle="tip' + i + '"><summary>不知道怎麼下筆？看思考提示</summary><ol>' + d.tips.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ol></details>" : "") +
+          ((d.starters || []).length ? '<div class="starters" role="group" aria-label="開頭句">' + d.starters.map(function (x) { return '<button class="pill" data-action="starter" data-target="deepText' + i + '" data-s="' + esc(x) + '">' + esc(x) + "…</button>"; }).join("") + "</div>" : "") +
+          '<label class="field">我的想法<textarea class="big deep-text" id="deepText' + i + '" data-i="' + i + '" maxlength="800" placeholder="寫出你的想法和理由，至少 ' + DEEP_MIN + ' 個字。">' + esc(ans[i] || "") + '</textarea></label><span class="muted small deep-count" id="deepCount' + i + '"></span></div>';
+      }).join("") +
+      '<div class="sheet panel stage-foot"><div class="row"><button class="btn primary" id="thinkNext" data-action="go" data-stage="done"' + (!deepLeft(lesson, p) || view.preview ? "" : " disabled") + '>完成，看結果 →</button><span class="muted small" id="thinkLeft"></span></div></div>';
+  }
+  function bindThink(lesson, p) {
+    var ans = thinkOf(p).ans;
+    function count(ta) {
+      var n = learnLen(ta.value);
+      $("#deepCount" + ta.dataset.i).textContent = n >= DEEP_MIN ? "已寫 " + n + " 個字。" : "已寫 " + n + " 個字，再寫 " + (DEEP_MIN - n) + " 個字。";
+    }
+    function foot() {
+      var left = deepLeft(lesson, p);
+      $("#thinkNext").disabled = !!left && !view.preview;
+      $("#thinkLeft").textContent = left ? "還有 " + left + " 題沒寫滿 " + DEEP_MIN + " 個字。" : "每一題都寫好了。";
+    }
+    $$(".deep-text").forEach(function (ta) {
+      ta.addEventListener("input", function () { ans[+ta.dataset.i] = ta.value; persist(); count(ta); foot(); });
+      count(ta);
+    });
+    foot();
   }
 
   // 完成
@@ -573,6 +627,10 @@
       '<div class="bars">' + barRow("選擇題", s.quiz.pts, s.quiz.n, "--c1") + barRow("結構填空", s.sf.first, s.sf.n, "--c2") + barRow("心智圖", s.mm.first, s.mm.n, "--c3") +
       '<p class="muted small">選擇題占 50 分（第二次才答對算一半），結構填空和心智圖各占 25 分（以第一次對答案為準）。</p></div></div>' + grow + "</div>" +
       '<div class="sheet panel"><h3>我學到了</h3><p class="quote">' + esc(p.learn.text || "（沒有填寫）") + "</p></div>" +
+      (deepOf(lesson).length ? '<div class="sheet panel"><div class="spread"><h3>深度提問</h3><span class="muted small">這幾題不計分，重點是你的想法和理由。</span></div>' +
+        deepOf(lesson).map(function (d, i) {
+          return '<div class="review-q"><div class="row" style="gap:6px"><span class="chip solid">第 ' + (i + 1) + " 題</span>" + themeChip(d.k) + "</div><p><b>" + esc(d.q) + '</b></p><p class="quote">' + esc(thinkOf(p).ans[i] || "（還沒寫）") + "</p></div>";
+        }).join("") + (deepLeft(lesson, p) && !view.preview ? '<div><button class="btn small" data-action="go" data-stage="think">回去把深度提問寫完</button></div>' : "") + "</div>" : "") +
       (wrong.length ? '<div class="sheet panel"><h3>第一次沒答對的題目</h3>' + wrong.map(function (i) { return '<div class="review-q">' + questionHTML(lesson, p, i, true) + "</div>"; }).join("") + "</div>" : "");
   }
   function stageDone(lesson, p) {
@@ -582,9 +640,10 @@
         : p.submitState === "sending" ? '<span class="chip">繳交中…</span>'
         : '<button class="btn primary" data-action="submit">繳交給老師</button>' + (p.submitState === "error" ? '<span class="chip bad">' + esc(p.submitError || "繳交失敗") + "</span>" : "");
     }
-    return intro("完成", "〈" + esc(lesson.title) + "〉讀完了", "三遍閱讀、兩張整理圖表和選擇題都完成了。") + resultHTML(lesson, p) +
+    return intro("完成", "〈" + esc(lesson.title) + "〉讀完了", "三遍閱讀、兩張整理圖表、選擇題和深度提問都完成了。") + resultHTML(lesson, p) +
       '<div class="sheet panel stage-foot"><div class="row">' + submit +
       '<button class="btn' + (submit ? "" : " primary") + '" data-action="read" data-id="' + esc(lesson.id) + '">複習：三種版本自由切換</button>' +
+      '<button class="btn" data-action="sheet" data-mode="mine" data-id="' + esc(lesson.id) + '">我的學習單</button>' +
       '<button class="btn" data-action="nav" data-view="' + (view.preview ? "teacher" : "home") + '">' + (view.preview ? "回教師端" : "回文章庫") + "</button>" +
       (view.preview ? "" : '<button class="btn ghost" data-action="redo" data-id="' + esc(lesson.id) + '">' + (view.confirmRedo === lesson.id ? "確定清除這篇的紀錄，重新開始？" : "重新讀一次") + "</button>") + "</div></div>";
   }
@@ -603,6 +662,101 @@
       articleHTML(lesson, view.ver, { notes: view.notesOn, tr: view.notesOn, seen: seen, open: view.open, allTr: view.allTr }) + "</div>";
   }
 
+  // ------------------------------------------------------------ 學習單（畫面上看，也可以列印或存成 PDF）
+  // sheetMode：blank 空白、key 教師解答、mine 自己的作答、local 這台裝置上某位學生、sub 線上繳交的紀錄
+  var SEC_NUM = ["一", "二", "三", "四", "五", "六", "七", "八"];
+  function setSheetOpt() { var m = view.sheetMode; view.sheetOpt = { text: m === "blank", tips: m === "blank" || m === "key", quiz: m !== "blank" }; }
+  function findSub() {
+    var k = view.sheetSub, list = k && online.subs[k.code] || [];
+    for (var i = 0; i < list.length; i++) if (String(list[i].seat) === String(k.seat) && list[i].questId === view.lessonId) return list[i];
+    return null;
+  }
+  // 把三種來源（自己的紀錄、這台裝置的學生、線上繳交）整理成同一種格式
+  function sheetModel(lesson) {
+    var mode = view.sheetMode, m = { mode: mode, key: mode === "key", who: null, has: false }, p = null;
+    if (mode === "mine") { p = curProgress(); m.who = view.preview ? null : me(); }
+    else if (mode === "local") { var pr = store.profiles[view.sheetWho]; if (pr) { m.who = pr; p = pr.lessons[lesson.id] || null; } }
+    if (p) {
+      m.has = true; m.r1 = p.r1.rate; m.r3 = p.r3.rate; m.sfFirst = p.sf.first; m.mmFirst = p.mm.first; m.learn = p.learn.text;
+      m.deep = deepOf(lesson).map(function (d, i) { return thinkOf(p).ans[i] || ""; });
+      m.picks = {}; Object.keys(p.quiz.ans).forEach(function (i) { m.picks[i] = p.quiz.ans[i].picks; });
+      m.finished = p.finished; m.score = p.finished ? lessonScore(lesson, p) : null;
+    } else if (mode === "sub") {
+      var sub = findSub(), r = sub && sub.record;
+      if (r) {
+        var c = classByCode(sub.code), lv = r.levels || {}, part = function (L) { return { first: (lv[L] || {}).first || 0, n: (lv[L] || {}).n || 0 }; };
+        m.has = true; m.who = { seat: sub.seat, name: sub.name, className: c ? c.name : "" };
+        m.r1 = r.r1; m.r3 = r.r3; m.sfFirst = r.sfFirst; m.mmFirst = r.mmFirst; m.learn = r.learn != null ? r.learn : r.reflectionText;
+        m.deep = deepOf(lesson).map(function (d, i) { return r.deep && r.deep[i] && r.deep[i].a || ""; });
+        m.picks = r.picks || {}; m.finished = r.finished || sub.at;
+        m.score = { total: sub.score, quiz: part(1), sf: part(2), mm: part(3) };
+      }
+    }
+    return m;
+  }
+  function linesHTML(n) { var x = ""; for (var i = 0; i < n; i++) x += "<i></i>"; return '<div class="ws-lines" aria-hidden="true">' + x + "</div>"; }
+  function rateBoxes(label, v) {
+    return '<div class="ws-rate"><span class="lab">' + label + "</span>" + RATES.map(function (r, i) { return "<span>" + (v === i + 1 ? "■" : "□") + " " + r + "</span>"; }).join("") + "</div>";
+  }
+  function sheetFill(lesson, kind, m) {
+    var spec = fillSpec(lesson, kind), first = kind === "sf" ? m.sfFirst : m.mmFirst;
+    var reveal = m.key ? true : (m.has && first ? { first: first } : "paper");
+    return (reveal === "paper" ? '<p class="ws-bank"><b>詞語庫</b>' + spec.bank.map(function (w) { return "<span>" + esc(w) + "</span>"; }).join("") + "</p>" : "") +
+      (kind === "sf" ? structHTML(lesson, null, spec, reveal) : mindmapHTML(lesson, null, spec, reveal)) +
+      (reveal !== "paper" && !m.key ? '<p class="muted small">綠色是第一次就填對的，橘色是後來才訂正的。</p>' : "");
+  }
+  function sheetDeep(lesson, m, opt) {
+    return deepOf(lesson).map(function (d, i) {
+      var a = m.has ? m.deep[i] : "";
+      return '<div class="ws-q"><p class="ws-qt"><b>' + (i + 1) + ".</b> " + themeChip(d.k) + " " + esc(d.q) + "</p>" +
+        (opt.tips && (d.tips || []).length ? '<ul class="ws-tips">' + d.tips.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>" : "") +
+        (m.key ? '<p class="ws-guide"><b>引導方向</b>　' + esc(d.guide || "") + "</p>" : a ? '<p class="ws-ans">' + esc(a) + "</p>" : m.has ? '<p class="muted small">（還沒寫）</p>' : linesHTML(5)) + "</div>";
+    }).join("");
+  }
+  function sheetQuiz(lesson, m) {
+    return lesson.questions.map(function (q, i) {
+      var picks = m.has && m.picks && m.picks[i] || [], res = "", showKey = m.key || picks.length > 0;
+      if (picks.length) {
+        var ok1 = picks[0] === q.a, ok2 = picks[1] === q.a;
+        res = '<p class="ws-res ' + (ok1 ? "good" : ok2 ? "half" : "bad") + '">' + (ok1 ? "一次答對" : ok2 ? "第二次答對（先選 " + LETTERS[picks[0]] + "）" :
+          "沒有答對（選了 " + picks.map(function (k) { return LETTERS[k]; }).join("、") + "）") + "</p>";
+      }
+      return '<div class="ws-mc"><p>' + (showKey ? "" : '<span class="ws-paren">（　　）</span>') + "<b>" + (i + 1) + ".</b> " + (q.src ? '<span class="muted small">〔' + esc(q.src) + "〕</span> " : "") + esc(q.q) + '</p><ol class="ans-list" type="A">' +
+        q.o.map(function (o, k) { return "<li" + (showKey && k === q.a ? ' class="right"' : "") + ">" + esc(o) + (showKey && k === q.a ? "　✓" : "") + "</li>"; }).join("") + "</ol>" + res +
+        (m.key ? '<p class="small"><b>解析</b>　' + esc(q.e) + "</p>" : "") + "</div>";
+    }).join("");
+  }
+  function renderSheet() {
+    var lesson = curLesson();
+    if (!lesson) { view.name = "home"; return renderHome(); }
+    if (!view.sheetOpt) setSheetOpt();
+    var m = sheetModel(lesson), opt = view.sheetOpt, who = m.who, teacherModes = m.mode === "blank" || m.mode === "key";
+    var pill = function (k, label) { return '<button class="pill" data-action="sheet-opt" data-k="' + k + '" aria-pressed="' + (opt[k] ? "true" : "false") + '">' + label + "</button>"; };
+    var tools = '<div class="ws-tools no-print"><button class="btn small" data-action="sheet-back">← 回上一頁</button>' +
+      (teacherModes ? '<div class="seg" role="group" aria-label="版本"><button data-action="sheet-mode" data-v="blank" aria-pressed="' + (m.mode === "blank" ? "true" : "false") + '">空白學習單</button><button data-action="sheet-mode" data-v="key" aria-pressed="' + (m.key ? "true" : "false") + '">教師解答</button></div>' : "") +
+      pill("text", "附上文章") + pill("tips", "附上思考提示") + pill("quiz", "附上選擇題") +
+      (IN_FRAME ? "" : '<button class="btn small primary" data-action="print">列印／存成 PDF</button>') + "</div>" +
+      (IN_FRAME ? '<p class="callout no-print">預覽頁叫不出列印視窗。用正式網址或單一檔案版打開這一頁，就會有「列印／存成 PDF」的按鈕。</p>' : "") +
+      (!teacherModes && !m.has ? '<p class="callout no-print">找不到這份作答紀錄，下面是空白的學習單。</p>' : "");
+    var u = function (v) { return "<u>" + esc(v || "") + "</u>"; };
+    var head = '<header class="ws-head"><span class="eyebrow">國中閱讀學習站・學習單' + (m.key ? "（教師解答）" : "") + "</span><h1>" + esc(lesson.title) + (lesson.sub ? '<small>　' + esc(lesson.sub) + "</small>" : "") + "</h1>" +
+      '<p class="by">' + esc([bylineOf(lesson), "出處：" + lesson.source].filter(Boolean).join("・")) + "</p>" +
+      (m.key ? "" : '<div class="ws-info"><span>班級 ' + u(who && who.className) + "</span><span>座號 " + u(who && who.seat) + "</span><span>姓名 " + u(who && who.name) + "</span><span>日期 " + u(m.has && m.finished ? fmtTime(m.finished).split(" ")[0] : "") + "</span></div>") +
+      (m.score ? '<p class="ws-score tnum"><b>總分 ' + esc(m.score.total) + "</b>　選擇題 " + m.score.quiz.first + "/" + m.score.quiz.n + "　結構填空 " + m.score.sf.first + "/" + m.score.sf.n + "　心智圖 " + m.score.mm.first + "/" + m.score.mm.n + '<span class="muted small">（第一次就答對的數量）</span></p>' : "") + "</header>";
+    var secs = [];
+    if (opt.text) secs.push(["讀文章", "先安靜讀一遍，再回頭讀第二、第三遍。", articleHTML(lesson, "plain", { noTitle: true }).replace('class="reading sheet', 'class="reading')]);
+    if (!m.key) secs.push(["我讀懂了多少", "讀完第一遍和第三遍，各勾一次。", rateBoxes("第一遍", m.has ? m.r1 : 0) + rateBoxes("第三遍", m.has ? m.r3 : 0)]);
+    var fillTip = m.key || (m.has && m.sfFirst) ? "" : "從詞語庫選詞填進空格。";
+    secs.push(["文章結構", fillTip, sheetFill(lesson, "sf", m)]);
+    secs.push(["心智圖", m.key || (m.has && m.mmFirst) ? "" : "從詞語庫選詞填進空格。", sheetFill(lesson, "mm", m)]);
+    if (!m.key) secs.push(["我學到了", "", '<p class="ws-qt">' + esc(lesson.reflect.prompt) + "</p>" + (m.has && m.learn ? '<p class="ws-ans">' + esc(m.learn) + "</p>" : linesHTML(4))]);
+    if (deepOf(lesson).length) secs.push(["深度提問", "沒有標準答案。先回文章找根據，再寫出自己的想法和理由。", sheetDeep(lesson, m, opt)]);
+    if (opt.quiz) secs.push(["選擇題", "", sheetQuiz(lesson, m)]);
+    app.innerHTML = '<div class="stack">' + tools + '<article class="paper">' + head +
+      secs.map(function (x, i) { return '<section class="ws-sec"><h2>' + SEC_NUM[i] + "、" + x[0] + (x[1] ? " <small>" + x[1] + "</small>" : "") + "</h2>" + x[2] + "</section>"; }).join("") +
+      '<footer class="ws-foot"><span>國中閱讀學習站</span><span>〈' + esc(nameOf(lesson)) + "〉學習單</span></footer></article></div>";
+  }
+
   // ------------------------------------------------------------ home（文章庫）
   function statusOf(who, lesson) {
     var p = who && who.lessons[lesson.id];
@@ -618,7 +772,7 @@
     return '<button class="card' + (st.kind === "done" ? " done" : "") + (assigned ? " assigned" : "") + '" data-action="open" data-id="' + esc(lesson.id) + '">' +
       (st.kind === "done" ? '<span class="stamp tnum" aria-label="總分 ' + st.score + '">' + st.score + "</span>" : "") +
       '<span class="t"' + (st.kind === "done" ? ' style="padding-right:52px"' : "") + ">" + esc(lesson.title) + '</span><span class="s">' + esc([lesson.sub, lesson.author].filter(Boolean).join("・")) + "</span>" +
-      '<span class="meta"><span class="chip">' + GENRE_NAME[lesson.genre] + '</span></span><span class="src">' + esc(lesson.source) + '</span><span class="state">' + state + "</span></button>";
+      '<span class="meta"><span class="chip">' + GENRE_NAME[lesson.genre] + "</span>" + themesOf(lesson).map(themeChip).join("") + '</span><span class="src">' + esc(lesson.source) + '</span><span class="state">' + state + "</span></button>";
   }
   function pillRow(label, action, items, cur) {
     return '<div class="filter-row"><span class="lab">' + label + "</span>" + items.map(function (it) {
@@ -631,8 +785,11 @@
     var count = {}; LESSONS.forEach(function (l) { count[l.category] = (count[l.category] || 0) + 1; });
     var catItems = [["all", "全部 " + LESSONS.length]].concat(hasAssigned ? [["assigned", "老師指派 " + who.assigned.length]] : [], CATS.filter(function (c) { return count[c[0]]; }).map(function (c) { return [c[0], c[1] + " " + count[c[0]]]; }));
     var genresUsed = GENRES.filter(function (g) { return LESSONS.some(function (l) { return l.genre === g[0]; }); });
+    var themesUsed = THEMES.filter(function (t) { return LESSONS.some(function (l) { return themesOf(l).indexOf(t) >= 0; }); });
+    if (view.theme !== "all" && themesUsed.indexOf(view.theme) < 0) view.theme = "all";
     var match = function (l) {
       if (view.genre !== "all" && l.genre !== view.genre) return false;
+      if (view.theme !== "all" && themesOf(l).indexOf(view.theme) < 0) return false;
       if (view.cat === "assigned") return who.assigned.indexOf(l.id) >= 0;
       return view.cat === "all" || l.category === view.cat;
     };
@@ -642,10 +799,11 @@
       return list.length ? '<div class="cat-head"><h2>' + c[1] + '</h2><span class="muted small">' + CAT_NOTE[c[0]] + "・" + list.length + ' 篇</span></div><div class="lib-grid">' + list.map(function (l) { return cardHTML(l, who); }).join("") + "</div>" : "";
     }).join("");
     app.innerHTML = '<div class="stack"><section class="sheet hero"><span class="eyebrow">國中閱讀學習站</span><h1>一篇文章，讀三遍</h1>' +
-      "<p>第一遍只讀原文；第二遍點開注釋和語譯；第三遍看結構和重點。接著把結構和心智圖填回去，寫下學到什麼，最後用選擇題檢查自己。</p>" +
-      '<div class="flow-strip" aria-hidden="true"><span><b>一讀</b> 原文</span><i>→</i><span><b>二讀</b> 注釋語譯</span><i>→</i><span><b>三讀</b> 結構重點</span><i>→</i><span>結構填空</span><i>→</i><span>心智圖</span><i>→</i><span>我學到了</span><i>→</i><span>選擇題</span></div>' +
+      "<p>第一遍只讀原文；第二遍點開注釋和語譯；第三遍看結構和重點。接著把結構和心智圖填回去，寫下學到什麼，用選擇題檢查自己，最後在學習單的深度提問裡，把文章和自己的生活連起來。</p>" +
+      '<div class="flow-strip" aria-hidden="true"><span><b>一讀</b> 原文</span><i>→</i><span><b>二讀</b> 注釋語譯</span><i>→</i><span><b>三讀</b> 結構重點</span><i>→</i><span>結構填空</span><i>→</i><span>心智圖</span><i>→</i><span>我學到了</span><i>→</i><span>選擇題</span><i>→</i><span>深度提問</span></div>' +
       (memoryOnly ? '<p class="callout" style="margin-top:12px">這個瀏覽器不能儲存資料，關掉分頁後紀錄會消失。</p>' : "") + "</section>" +
-      '<section class="filters">' + pillRow("來源", "cat", catItems, view.cat) + pillRow("文體", "genre", [["all", "全部"]].concat(genresUsed), view.genre) + "</section>" +
+      '<section class="filters">' + pillRow("來源", "cat", catItems, view.cat) + pillRow("文體", "genre", [["all", "全部"]].concat(genresUsed), view.genre) +
+      (themesUsed.length ? pillRow("主題", "theme", [["all", "全部"]].concat(themesUsed.map(function (t) { return [t, t]; })), view.theme) : "") + "</section>" +
       (groups || '<p class="muted">這個分類目前沒有文章，換一個條件看看。</p>') + "</div>";
   }
 
@@ -697,7 +855,7 @@
       if (!p.finished) return '<div class="sheet panel"><div class="spread"><div><div class="row" style="gap:6px">' + chipsOf(l) + "</div><h3>" + esc(l.title) + '</h3></div><button class="btn small primary" data-action="open" data-id="' + esc(l.id) + '">繼續：' + STAGES[stageIndex(p.stage)][1] + " →</button></div></div>";
       var s = lessonScore(l, p);
       return '<div class="sheet panel"><div class="spread"><div><div class="row" style="gap:6px">' + chipsOf(l) + '<span class="chip">' + esc(fmtTime(p.finished)) + " 完成</span>" + (who.classCode ? (p.submitState === "done" ? '<span class="chip good">已繳交</span>' : '<span class="chip c3">還沒繳交</span>') : "") + "</div><h3>" + esc(l.title) + "</h3></div>" +
-        '<div class="row"><span class="stamp tnum" style="position:static">' + s.total + '</span><button class="btn small" data-action="open" data-id="' + esc(l.id) + '">看結果</button><button class="btn small" data-action="read" data-id="' + esc(l.id) + '">複習</button></div></div>' +
+        '<div class="row"><span class="stamp tnum" style="position:static">' + s.total + '</span><button class="btn small" data-action="open" data-id="' + esc(l.id) + '">看結果</button><button class="btn small" data-action="read" data-id="' + esc(l.id) + '">複習</button><button class="btn small" data-action="sheet" data-mode="mine" data-id="' + esc(l.id) + '">學習單</button></div></div>' +
         '<p class="muted small tnum">選擇題 ' + s.quiz.first + "/" + s.quiz.n + " 題一次答對・結構填空 " + s.sf.first + "/" + s.sf.n + "・心智圖 " + s.mm.first + "/" + s.mm.n +
         (p.r1.rate && p.r3.rate ? "・讀懂程度：" + RATES[p.r1.rate - 1] + " → " + RATES[p.r3.rate - 1] : "") + "</p>" +
         (p.learn.text ? '<p class="quote">' + esc(p.learn.text) + "</p>" : "") + "</div>";
@@ -800,11 +958,14 @@
   function buildRecord(lesson, p) {
     var s = lessonScore(lesson, p), picks = {};
     Object.keys(p.quiz.ans).forEach(function (i) { picks[i] = p.quiz.ans[i].picks; });
+    var deep = deepOf(lesson).map(function (d, i) { return { k: d.k, a: thinkOf(p).ans[i] || "" }; });
+    // 試算表的「反思」欄：我學到了，後面接深度提問的回答，老師直接看試算表也讀得到
+    var sheetText = p.learn.text + (deep.some(function (d) { return d.a; }) ? "\n\n【深度提問】" + deep.map(function (d, i) { return "\n" + (i + 1) + "（" + d.k + "）" + d.a; }).join("") : "");
     return {
       questId: lesson.id, title: lesson.title, site: "jh", score: s.total,
       // 試算表的「層次一～三」欄位依序放：選擇題、結構填空、心智圖（第一次就答對的比例）
       levels: { 1: { first: s.quiz.first, n: s.quiz.n }, 2: { first: s.sf.first, n: s.sf.n }, 3: { first: s.mm.first, n: s.mm.n }, 4: { first: 0, n: 0 } },
-      wrongCount: s.quiz.n - s.quiz.first, reflectionText: p.learn.text,
+      wrongCount: s.quiz.n - s.quiz.first, reflectionText: sheetText, learn: p.learn.text, deep: deep,
       quizPoints: s.quiz.pts, picks: picks, r1: p.r1.rate, r3: p.r3.rate, sfChecks: p.sf.checks, mmChecks: p.mm.checks,
       sfFirst: p.sf.first, mmFirst: p.mm.first, looked: Object.keys(p.r2.seen).length, started: p.started, finished: p.finished
     };
@@ -848,21 +1009,28 @@
       '<div class="sheet panel"><h3>結構填空解答</h3>' + structHTML(lesson, blankP.sf, null, true) + '<p class="muted small">干擾詞：' + esc((lesson.structFill.extra || []).join("、")) + "</p></div>" +
       '<div class="sheet panel"><h3>心智圖解答</h3>' + mindmapHTML(lesson, blankP.mm, null, true) + '<p class="muted small">干擾詞：' + esc((lesson.mindmap.extra || []).join("、")) + "</p></div>" +
       '<div class="sheet panel"><h3>「我學到了」的提問</h3><p>' + esc(lesson.reflect.prompt) + '</p><p class="muted small">開頭句：' + esc((lesson.reflect.starters || []).join("／")) + "</p></div>" +
+      '<div class="sheet panel"><div class="spread"><h3>學習單・深度提問</h3><div class="row"><button class="btn small primary" data-action="sheet" data-mode="blank" data-id="' + esc(lesson.id) + '">學習單（可列印）</button><button class="btn small" data-action="sheet" data-mode="key" data-id="' + esc(lesson.id) + '">教師解答</button></div></div>' +
+      '<p class="muted small">沒有標準答案，學生每題至少寫 ' + DEEP_MIN + " 個字。「引導方向」只給老師看。</p>" +
+      deepOf(lesson).map(function (d, i) {
+        return '<div class="review-q"><div class="row" style="gap:6px"><span class="chip solid">第 ' + (i + 1) + " 題</span>" + themeChip(d.k) + "</div><p><b>" + esc(d.q) + "</b></p>" +
+          ((d.tips || []).length ? '<p class="small"><b>思考提示</b>　' + d.tips.map(esc).join("／") + "</p>" : "") + '<p class="small"><b>引導方向</b>　' + esc(d.guide || "") + "</p></div>";
+      }).join("") + "</div>" +
       '<div class="sheet panel"><h3>選擇題與解析</h3>' + qs + "</div>";
   }
   function teacherLocal() {
     var rows = [];
     Object.keys(store.profiles).forEach(function (id) {
       var pr = store.profiles[id];
-      LESSONS.forEach(function (l) { if (pr.lessons[l.id]) rows.push({ pr: pr, l: l, p: pr.lessons[l.id] }); });
+      LESSONS.forEach(function (l) { if (pr.lessons[l.id]) rows.push({ id: id, pr: pr, l: l, p: pr.lessons[l.id] }); });
     });
-    var table = rows.length ? '<div class="tablewrap"><table class="summary-table"><thead><tr><th>學生</th><th>文章</th><th>進度</th><th>選擇題</th><th>結構</th><th>心智圖</th><th>讀懂程度</th><th>我學到了</th></tr></thead><tbody>' +
+    var table = rows.length ? '<div class="tablewrap"><table class="summary-table"><thead><tr><th>學生</th><th>文章</th><th>進度</th><th>選擇題</th><th>結構</th><th>心智圖</th><th>讀懂程度</th><th>我學到了</th><th>深度提問</th></tr></thead><tbody>' +
       rows.map(function (r) {
         var s = lessonScore(r.l, r.p), fin = !!r.p.finished;
         return "<tr><td>" + (r.pr.seat ? esc(r.pr.seat) + " 號 " : "") + esc(r.pr.name) + (r.pr.className ? '<br><span class="muted small">' + esc(r.pr.className) + "</span>" : "") + "</td><td>〈" + esc(nameOf(r.l)) + "〉</td>" +
           '<td class="tnum">' + (fin ? "<b>" + s.total + " 分</b>" : "讀到" + STAGES[stageIndex(r.p.stage)][1]) + '</td><td class="tnum">' + (fin ? s.quiz.first + "/" + s.quiz.n : "—") + '</td><td class="tnum">' + (r.p.sf.first ? s.sf.first + "/" + s.sf.n : "—") + '</td><td class="tnum">' + (r.p.mm.first ? s.mm.first + "/" + s.mm.n : "—") + "</td>" +
-          "<td>" + (r.p.r1.rate ? RATES[r.p.r1.rate - 1] : "—") + (r.p.r3.rate ? " → " + RATES[r.p.r3.rate - 1] : "") + '</td><td class="learned-cell">' + esc(r.p.learn.text || "") + "</td></tr>";
-      }).join("") + '</tbody></table></div><p class="muted small">選擇題、結構、心智圖欄位是「第一次就答對／總數」。</p>'
+          "<td>" + (r.p.r1.rate ? RATES[r.p.r1.rate - 1] : "—") + (r.p.r3.rate ? " → " + RATES[r.p.r3.rate - 1] : "") + '</td><td class="learned-cell">' + esc(r.p.learn.text || "") + '</td><td class="tnum">' + (deepOf(r.l).length - deepLeft(r.l, r.p)) + "/" + deepOf(r.l).length +
+          ' 題<br><button class="btn small" data-action="sheet" data-mode="local" data-who="' + esc(r.id) + '" data-id="' + esc(r.l.id) + '">學習單</button></td></tr>';
+      }).join("") + '</tbody></table></div><p class="muted small">選擇題、結構、心智圖欄位是「第一次就答對／總數」。按「學習單」可以看這位學生完整的作答和深度提問。</p>'
       : '<p class="muted">這台裝置還沒有學生的閱讀紀錄。</p>';
     return '<div class="sheet panel"><h3>這台裝置上的閱讀紀錄</h3><p class="muted small">學生沒有加入線上班級時，紀錄只存在他使用的那台裝置。要收全班的結果，請用「線上班級」。</p>' + table + "</div>" +
       (Object.keys(store.profiles).length ? '<div><button class="btn small" data-action="clear-local">' + (view.confirmClear ? "確定清除這台裝置上所有學生和紀錄？再按一次就清除" : "清除這台裝置的學生和紀錄") + "</button></div>" : "");
@@ -917,13 +1085,16 @@
     var qr = link ? '<div class="qr" aria-label="加入班級的 QR code">' + qrSVG(link, 5) + "</div>" : '<p class="callout">請先在下方設定「學生用的網站網址」，才能產生 QR code。</p>';
     var subsHTML = !subs ? '<p class="muted">' + (online.loading ? "讀取中…" : "按「讀取繳交紀錄」看學生交了什麼。") + "</p>" :
       !subs.length ? '<p class="muted">還沒有學生繳交。</p>' :
-      '<div class="tablewrap"><table class="summary-table"><thead><tr><th>座號</th><th>姓名</th><th>文章</th><th>總分</th><th>選擇題</th><th>結構</th><th>心智圖</th><th>讀懂程度</th><th>我學到了</th><th>繳交時間</th></tr></thead><tbody>' +
+      '<div class="tablewrap"><table class="summary-table"><thead><tr><th>座號</th><th>姓名</th><th>文章</th><th>總分</th><th>選擇題</th><th>結構</th><th>心智圖</th><th>讀懂程度</th><th>我學到了</th><th>深度提問</th><th>繳交時間</th></tr></thead><tbody>' +
       subs.slice().sort(function (a, b) { return (+a.seat || 0) - (+b.seat || 0) || String(a.questId).localeCompare(String(b.questId)); }).map(function (s) {
         var r = s.record || {}, lv = r.levels || {}, l = lessonById(s.questId);
         var cell = function (L) { var x = lv[L]; return '<td class="tnum">' + (x && x.n ? x.first + "/" + x.n : "—") + "</td>"; };
         return '<tr><td class="tnum">' + esc(s.seat) + "</td><td>" + esc(s.name) + "</td><td>" + (l ? "〈" + esc(nameOf(l)) + "〉" : esc(s.questId)) + '</td><td class="tnum"><b>' + esc(s.score) + "</b></td>" + cell(1) + cell(2) + cell(3) +
-          "<td>" + (r.r1 ? RATES[r.r1 - 1] : "—") + (r.r3 ? " → " + RATES[r.r3 - 1] : "") + '</td><td class="learned-cell">' + esc(r.reflectionText || "") + '</td><td class="tnum">' + esc(fmtTime(s.at)) + "</td></tr>";
-      }).join("") + '</tbody></table></div><p class="muted small">選擇題、結構、心智圖欄位是「第一次就答對／總數」。試算表裡的「層次一、二、三」依序就是這三欄，「反思」欄是學生寫的「我學到了」。</p>';
+          "<td>" + (r.r1 ? RATES[r.r1 - 1] : "—") + (r.r3 ? " → " + RATES[r.r3 - 1] : "") + '</td><td class="learned-cell">' + esc(r.learn != null ? r.learn : r.reflectionText || "") + '</td><td class="tnum">' +
+          (l && r.deep ? r.deep.filter(function (d) { return d && d.a; }).length + "/" + r.deep.length + " 題<br>" : "") +
+          (l ? '<button class="btn small" data-action="sheet" data-mode="sub" data-code="' + esc(c.code) + '" data-seat="' + esc(s.seat) + '" data-id="' + esc(l.id) + '">學習單</button>' : "—") +
+          '</td><td class="tnum">' + esc(fmtTime(s.at)) + "</td></tr>";
+      }).join("") + '</tbody></table></div><p class="muted small">選擇題、結構、心智圖欄位是「第一次就答對／總數」。按「學習單」可以看這位學生完整的作答和深度提問，也可以列印。試算表裡的「層次一、二、三」依序就是這三欄，「反思」欄是學生寫的「我學到了」和深度提問的回答。</p>';
     return '<div class="sheet panel"><div class="spread"><div><span class="eyebrow">班級代碼 ' + esc(c.code) + "</span><h2>" + esc(c.name) + "</h2></div>" +
       '<div class="row"><button class="btn" data-action="qr-big">投影 QR code</button><button class="btn primary" data-action="load-subs">讀取繳交紀錄</button></div></div>' +
       '<div class="class-head">' + qr + '<div class="stack" style="gap:8px;min-width:0"><p>學生用手機或平板掃描 QR code，輸入座號和姓名就能開始。也可以打開下面的網址，或在「選擇學生」頁輸入班級代碼 <b>' + esc(c.code) + "</b>。</p>" +
@@ -963,19 +1134,21 @@
     $("#whoChip").textContent = who ? (who.seat ? who.seat + " 號 " : "") + who.name : "選擇學生";
     $("#navTeacher").hidden = !!(who && who.classCode);
     $$(".mainnav button").forEach(function (b) {
-      var active = b.dataset.view === view.name || (b.dataset.view === "home" && (view.name === "lesson" && !view.preview || view.name === "read" && view.from !== "teacher")) || (b.dataset.view === "teacher" && (view.preview && view.name === "lesson" || view.name === "read" && view.from === "teacher"));
+      var active = b.dataset.view === view.name || (b.dataset.view === "home" && (view.name === "lesson" && !view.preview || view.name === "read" && view.from !== "teacher" || view.name === "sheet" && view.sheetBack === "lesson" && !view.preview)) || (b.dataset.view === "teacher" && (view.preview && view.name === "lesson" || view.name === "read" && view.from === "teacher" || view.name === "sheet" && (view.sheetMode !== "mine" || view.preview))) ||
+        (b.dataset.view === "journey" && view.name === "sheet" && view.sheetBack === "journey");
       if (active) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
     if (!(view.name === "read" && view.from === "teacher")) document.body.classList.remove("project");
     if (view.name !== "lesson") { clearInterval(r1Timer); }
     document.body.classList.toggle("in-lesson", view.name === "lesson");
-    ({ home: renderHome, profile: renderProfile, lesson: renderLesson, read: renderRead, journey: renderJourney, teacher: renderTeacher, join: renderJoin }[view.name] || renderHome)();
+    ({ home: renderHome, profile: renderProfile, lesson: renderLesson, read: renderRead, sheet: renderSheet, journey: renderJourney, teacher: renderTeacher, join: renderJoin }[view.name] || renderHome)();
     syncRoute();
     if (window.pageXOffset !== sx || window.pageYOffset !== sy) window.scrollTo(sx, sy);
   }
   function routeOf() {
     if (view.name === "lesson" && !view.preview) return "lesson=" + view.lessonId;
     if (view.name === "read" && view.from !== "teacher") return "read=" + view.lessonId;
+    if (view.name === "sheet") return view.sheetMode === "mine" && !view.preview ? "sheet=" + view.lessonId : "teacher";
     return ["journey", "teacher", "profile"].indexOf(view.name) >= 0 ? view.name : "";
   }
   function syncRoute() {
@@ -987,9 +1160,10 @@
   function applyRoute(forced) {
     var h = typeof forced === "string" ? forced : location.hash.replace(/^#/, ""), m, who = me();
     view.preview = false; view.from = "";
-    if ((m = /^(lesson|read)=(.+)$/.exec(h)) && lessonById(m[2]) && who) {
+    if ((m = /^(lesson|read|sheet)=(.+)$/.exec(h)) && lessonById(m[2]) && who) {
       view.lessonId = m[2];
       var p = who.lessons[m[2]];
+      if (m[1] === "sheet" && p) { view.name = "sheet"; view.sheetMode = "mine"; view.sheetBack = "lesson"; view.stage = p.stage; setSheetOpt(); return; }
       if (m[1] === "read" && p && p.finished) { view.name = "read"; return; }
       if (!p) { p = who.lessons[m[2]] = newProgress(); save(); }
       view.name = "lesson"; view.stage = p.stage; return;
@@ -1033,7 +1207,7 @@
     "fill-check": function (el) { fillCheck(el.dataset.kind); },
     "fill-reveal": function (el) { fillReveal(el.dataset.kind); },
     starter: function (el) {
-      var ta = $("#learnText"); if (!ta) return;
+      var ta = document.getElementById(el.dataset.target || "learnText"); if (!ta) return;
       ta.value = ta.value + (ta.value && !/\n$/.test(ta.value) ? "\n" : "") + el.dataset.s;
       ta.dispatchEvent(new Event("input")); ta.focus();
       try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* ignore */ }
@@ -1048,7 +1222,7 @@
     "next-q": function () {
       var p = curProgress(), lesson = curLesson();
       p.quiz.i = Math.min(p.quiz.i, lesson.questions.length - 1) + 1; persist();
-      if (p.quiz.i >= lesson.questions.length) advanceTo("done"); else { render(); showTop($("#quizPanel")); }
+      if (p.quiz.i >= lesson.questions.length) advanceTo("think"); else { render(); showTop($("#quizPanel")); }
     },
     submit: function () { submitLesson(); },
     redo: function (el) {
@@ -1056,7 +1230,23 @@
       if (view.confirmRedo !== id) { view.confirmRedo = id; render(); return; }
       view.confirmRedo = null; if (who) { delete who.lessons[id]; save(); } openLesson(id);
     },
+    sheet: function (el) {
+      var id = el.dataset.id; if (!lessonById(id)) return;
+      if (view.name !== "sheet") view.sheetBack = view.name;
+      if (view.name !== "lesson") view.preview = false;
+      view.lessonId = id; view.sheetMode = el.dataset.mode || "blank"; view.sheetWho = el.dataset.who || null;
+      view.sheetSub = el.dataset.code ? { code: el.dataset.code, seat: el.dataset.seat } : null;
+      setSheetOpt(); view.name = "sheet"; render(); window.scrollTo(0, 0);
+    },
+    "sheet-mode": function (el) { view.sheetMode = el.dataset.v === "key" ? "key" : "blank"; setSheetOpt(); render(); },
+    "sheet-opt": function (el) { view.sheetOpt[el.dataset.k] = !view.sheetOpt[el.dataset.k]; render(); },
+    "sheet-back": function () {
+      var to = view.sheetBack || "home";
+      if (to === "lesson" && curLesson() && curProgress()) { view.name = "lesson"; render(); window.scrollTo(0, 0); } else goNav(to === "lesson" || to === "sheet" ? "home" : to);
+    },
+    print: function () { try { window.print(); } catch (e) { toast("這個視窗不能列印，請用正式網址打開。"); } },
     cat: function (el) { view.cat = el.dataset.v; render(); },
+    theme: function (el) { view.theme = el.dataset.v; render(); },
     genre: function (el) { view.genre = el.dataset.v; render(); },
     "pick-profile": function (el) { store.current = el.dataset.id; save(); afterLogin("歡迎回來，" + store.profiles[el.dataset.id].name + "！"); },
     ttab: function (el) { view.teacherTab = el.dataset.v; view.confirmClear = false; render(); },
