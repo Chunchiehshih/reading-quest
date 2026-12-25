@@ -279,8 +279,8 @@
     while ((m = BLANK_RE.exec(text))) {
       out += esc(text.slice(last, m.index));
       var i = counter.n++;
-      // reveal: true 顯示答案；"paper" 是學習單上的空格；{ first } 顯示答案並標出第一次有沒有填對
-      if (reveal === "paper") out += '<span class="blank wsb"><span class="num">' + (i + 1) + "</span></span>";
+      // reveal: true 顯示答案；"paper" 是學習單上的空格（答案愈長，留給手寫的底線愈長）；{ first } 顯示答案並標出第一次有沒有填對
+      if (reveal === "paper") out += '<span class="blank wsb b' + Math.max(2, Math.min(5, m[1].length)) + '"><span class="num">' + (i + 1) + "</span></span>";
       else if (reveal && reveal.first) out += '<span class="blank ' + (reveal.first[i] ? "ok" : "shown") + '">' + esc(m[1]) + "</span>";
       else if (reveal) out += '<span class="blank ok">' + esc(m[1]) + "</span>";
       else {
@@ -690,7 +690,7 @@
   // ------------------------------------------------------------ 學習單（畫面上看，也可以列印或存成 PDF）
   // sheetMode：blank 空白、key 教師解答、mine 自己的作答、local 這台裝置上某位學生、sub 線上繳交的紀錄
   var SEC_NUM = ["一", "二", "三", "四", "五", "六", "七", "八"];
-  function setSheetOpt() { var m = view.sheetMode; view.sheetOpt = { text: m === "blank", tips: m === "blank" || m === "key", quiz: m !== "blank" }; }
+  function setSheetOpt() { var m = view.sheetMode; view.sheetOpt = { text: m === "blank", tips: m === "blank" || m === "key", quiz: true }; }
   function findSub() {
     var k = view.sheetSub, list = k && online.subs[k.code] || [];
     for (var i = 0; i < list.length; i++) if (String(list[i].seat) === String(k.seat) && list[i].questId === view.lessonId) return list[i];
@@ -719,7 +719,11 @@
     }
     return m;
   }
-  function linesHTML(n) { var x = ""; for (var i = 0; i < n; i++) x += "<i></i>"; return '<div class="ws-lines" aria-hidden="true">' + x + "</div>"; }
+  // flow：窄螢幕看的不分頁版本先畫幾行；min、max：排進 A4 頁面時最少、最多幾行；w：分配空位時的比重
+  function linesHTML(flow, min, max, w) {
+    var x = ""; for (var i = 0; i < flow; i++) x += "<i></i>";
+    return '<div class="ws-lines" aria-hidden="true" data-min="' + min + '" data-max="' + max + '" data-w="' + (w || 1) + '">' + x + "</div>";
+  }
   function rateBoxes(label, v) {
     return '<div class="ws-rate"><span class="lab">' + label + "</span>" + RATES.map(function (r, i) { return "<span>" + (v === i + 1 ? "■" : "□") + " " + r + "</span>"; }).join("") + "</div>";
   }
@@ -727,7 +731,7 @@
     var spec = fillSpec(lesson, kind), first = kind === "sf" ? m.sfFirst : m.mmFirst;
     var reveal = m.key ? true : (m.has && first ? { first: first } : "paper");
     return (reveal === "paper" ? '<p class="ws-bank"><b>詞語庫</b>' + spec.bank.map(function (w) { return "<span>" + esc(w) + "</span>"; }).join("") + "</p>" : "") +
-      (kind === "sf" ? structHTML(lesson, null, spec, reveal) : mindmapHTML(lesson, null, spec, reveal)) +
+      (kind === "sf" ? '<div class="ws-rows">' + structHTML(lesson, null, spec, reveal) + "</div>" : mindmapHTML(lesson, null, spec, reveal)) +
       (reveal !== "paper" && !m.key ? '<p class="muted small">綠色是第一次就填對的，橘色是後來才訂正的。</p>' : "");
   }
   function sheetDeep(lesson, m, opt) {
@@ -735,7 +739,7 @@
       var a = m.has ? m.deep[i] : "";
       return '<div class="ws-q"><p class="ws-qt"><b>' + (i + 1) + ".</b> " + themeChip(d.k) + " " + esc(d.q) + "</p>" +
         (opt.tips && (d.tips || []).length ? '<ul class="ws-tips">' + d.tips.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>" : "") +
-        (m.key ? '<p class="ws-guide"><b>引導方向</b>　' + esc(d.guide || "") + "</p>" : a ? '<p class="ws-ans">' + esc(a) + "</p>" : m.has ? '<p class="muted small">（還沒寫）</p>' : linesHTML(5)) + "</div>";
+        (m.key ? '<p class="ws-guide"><b>引導方向</b>　' + esc(d.guide || "") + "</p>" : a ? '<p class="ws-ans">' + esc(a) + "</p>" : m.has ? '<p class="muted small">（還沒寫）</p>' : linesHTML(6, 3, 14, 1)) + "</div>";
     }).join("");
   }
   function sheetQuiz(lesson, m) {
@@ -746,7 +750,10 @@
         res = '<p class="ws-res ' + (ok1 ? "good" : ok2 ? "half" : "bad") + '">' + (ok1 ? "一次答對" : ok2 ? "第二次答對（先選 " + LETTERS[picks[0]] + "）" :
           "沒有答對（選了 " + picks.map(function (k) { return LETTERS[k]; }).join("、") + "）") + "</p>";
       }
-      return '<div class="ws-mc"><p>' + (showKey ? "" : '<span class="ws-paren">（　　）</span>') + "<b>" + (i + 1) + ".</b> " + (q.src ? '<span class="muted small">〔' + esc(q.src) + "〕</span> " : "") + esc(q.q) + '</p><ol class="ans-list" type="A">' +
+      // 選項都很短就併排（四個一列或兩個一列），省下來的高度留給書寫欄位
+      var longest = Math.max.apply(null, q.o.map(function (o) { return o.length; })) + (showKey ? 2 : 0);
+      return '<div class="ws-mc' + (showKey ? " keyed" : "") + '"><p>' + (showKey ? "" : '<span class="ws-paren">（　　）</span>') + "<b>" + (i + 1) + ".</b> " + (q.src ? '<span class="muted small">〔' + esc(q.src) + "〕</span> " : "") + esc(q.q) +
+        '</p><ol class="ans-list' + (longest <= 6 ? " o4" : longest <= 17 ? " o2" : "") + '" type="A">' +
         q.o.map(function (o, k) { return "<li" + (showKey && k === q.a ? ' class="right"' : "") + ">" + esc(o) + (showKey && k === q.a ? "　✓" : "") + "</li>"; }).join("") + "</ol>" + res +
         (m.key ? '<p class="small"><b>解析</b>　' + esc(q.e) + "</p>" : "") + "</div>";
     }).join("");
@@ -760,26 +767,310 @@
     var tools = '<div class="ws-tools no-print"><button class="btn small" data-action="sheet-back">← 回上一頁</button>' +
       (teacherModes ? '<div class="seg" role="group" aria-label="版本"><button data-action="sheet-mode" data-v="blank" aria-pressed="' + (m.mode === "blank" ? "true" : "false") + '">空白學習單</button><button data-action="sheet-mode" data-v="key" aria-pressed="' + (m.key ? "true" : "false") + '">教師解答</button></div>' : "") +
       pill("text", "附上文章") + pill("tips", "附上思考提示") + pill("quiz", "附上選擇題") +
-      (IN_FRAME ? "" : '<button class="btn small primary" data-action="print">列印／存成 PDF</button>') + "</div>" +
+      (IN_FRAME ? "" : '<button class="btn small primary" data-action="print">列印／存成 PDF</button>') + '<span class="muted small" id="wsCount"></span></div>' +
       (IN_FRAME ? '<p class="callout no-print">預覽頁叫不出列印視窗。用正式網址或單一檔案版打開這一頁，就會有「列印／存成 PDF」的按鈕。</p>' : "") +
       (!teacherModes && !m.has ? '<p class="callout no-print">找不到這份作答紀錄，下面是空白的學習單。</p>' : "");
-    var u = function (v) { return "<u>" + esc(v || "") + "</u>"; };
-    var head = '<header class="ws-head"><span class="eyebrow">國中閱讀學習站・學習單' + (m.key ? "（教師解答）" : "") + "</span><h1>" + esc(lesson.title) + (lesson.sub ? '<small>　' + esc(lesson.sub) + "</small>" : "") + "</h1>" +
+    var u = function (v, cls) { return "<u" + (cls ? ' class="' + cls + '"' : "") + ">" + esc(v || "") + "</u>"; };
+    var head = '<header class="ws-head"><div class="ws-top"><span class="eyebrow">國中閱讀學習站・學習單' + (m.key ? "（教師解答）" : "") + "</span>" +
+      (m.key ? "" : '<div class="ws-info"><span>班級 ' + u(who && who.className) + "</span><span>座號 " + u(who && who.seat, "s") + "</span><span>姓名 " + u(who && who.name) + "</span><span>日期 " + u(m.has && m.finished ? fmtTime(m.finished).split(" ")[0] : "") + "</span></div>") + "</div>" +
+      "<h1>" + esc(lesson.title) + (lesson.sub ? '<small>　' + esc(lesson.sub) + "</small>" : "") + "</h1>" +
       '<p class="by">' + esc([bylineOf(lesson), "出處：" + lesson.source].filter(Boolean).join("・")) + "</p>" +
-      (m.key ? "" : '<div class="ws-info"><span>班級 ' + u(who && who.className) + "</span><span>座號 " + u(who && who.seat) + "</span><span>姓名 " + u(who && who.name) + "</span><span>日期 " + u(m.has && m.finished ? fmtTime(m.finished).split(" ")[0] : "") + "</span></div>") +
       (m.score ? '<p class="ws-score tnum"><b>總分 ' + esc(m.score.total) + "</b>　選擇題 " + m.score.quiz.first + "/" + m.score.quiz.n + "　結構填空 " + m.score.sf.first + "/" + m.score.sf.n + "　心智圖 " + m.score.mm.first + "/" + m.score.mm.n + '<span class="muted small">（第一次就答對的數量）</span></p>' : "") + "</header>";
+    // 順序跟網站上的關卡一樣；每一項是 [代號, 標題, 提示, 內容]
     var secs = [];
-    if (opt.text) secs.push(["讀文章", "先安靜讀一遍，再回頭讀第二、第三遍。", articleHTML(lesson, "plain", { noTitle: true }).replace('class="reading sheet', 'class="reading')]);
-    if (!m.key) secs.push(["我讀懂了多少", "讀完第一遍和第三遍，各勾一次。", rateBoxes("第一遍", m.has ? m.r1 : 0) + rateBoxes("第三遍", m.has ? m.r3 : 0)]);
-    var fillTip = m.key || (m.has && m.sfFirst) ? "" : "從詞語庫選詞填進空格。";
-    secs.push(["文章結構", fillTip, sheetFill(lesson, "sf", m)]);
-    secs.push(["心智圖", m.key || (m.has && m.mmFirst) ? "" : "從詞語庫選詞填進空格。", sheetFill(lesson, "mm", m)]);
-    if (!m.key) secs.push(["我學到了", "", '<p class="ws-qt">' + esc(lesson.reflect.prompt) + "</p>" + (m.has && m.learn ? '<p class="ws-ans">' + esc(m.learn) + "</p>" : linesHTML(4))]);
-    if (deepOf(lesson).length) secs.push(["深度提問", "沒有標準答案。先回文章找根據，再寫出自己的想法和理由。", sheetDeep(lesson, m, opt)]);
-    if (opt.quiz) secs.push(["選擇題", "", sheetQuiz(lesson, m)]);
-    app.innerHTML = '<div class="stack">' + tools + '<article class="paper">' + head +
-      secs.map(function (x, i) { return '<section class="ws-sec"><h2>' + SEC_NUM[i] + "、" + x[0] + (x[1] ? " <small>" + x[1] + "</small>" : "") + "</h2>" + x[2] + "</section>"; }).join("") +
-      '<footer class="ws-foot"><span>國中閱讀學習站</span><span>〈' + esc(nameOf(lesson)) + "〉學習單</span></footer></article></div>";
+    if (opt.text) secs.push(["read", "讀文章", "先安靜讀一遍，再回頭讀第二、第三遍。", articleHTML(lesson, "plain", { noTitle: true }).replace('class="reading sheet', 'class="reading')]);
+    if (!m.key) secs.push(["rate", "我讀懂了多少", "讀完第一遍和第三遍，各勾一次。", rateBoxes("第一遍", m.has ? m.r1 : 0) + rateBoxes("第三遍", m.has ? m.r3 : 0)]);
+    secs.push(["sf", "文章結構", m.key || (m.has && m.sfFirst) ? "" : "從詞語庫選詞填進空格。", sheetFill(lesson, "sf", m)]);
+    secs.push(["mm", "心智圖", m.key || (m.has && m.mmFirst) ? "" : "從詞語庫選詞填進空格。", sheetFill(lesson, "mm", m)]);
+    if (!m.key) secs.push(["learn", "我學到了", "", '<p class="ws-qt">' + esc(lesson.reflect.prompt) + "</p>" + (m.has && m.learn ? '<p class="ws-ans">' + esc(m.learn) + "</p>" : linesHTML(5, 3, 9, 0.8))]);
+    if (opt.quiz) secs.push(["quiz", "選擇題", m.key || m.has ? "" : "把答案的代號寫在括號裡。", sheetQuiz(lesson, m)]);
+    if (deepOf(lesson).length) secs.push(["deep", "深度提問", "沒有標準答案。先回文章找根據，再寫出自己的想法和理由。", sheetDeep(lesson, m, opt)]);
+    var secsHTML = secs.map(function (x, i) {
+      return '<section class="ws-sec" data-k="' + x[0] + '"><h2><span class="no">' + SEC_NUM[i] + '</span><span class="sep">、</span>' + x[1] + (x[2] ? " <small>" + x[2] + "</small>" : "") + "</h2>" + x[3] + "</section>";
+    }).join("");
+    sheetSrc = { head: head, secs: secsHTML, lines: !m.key && !m.has, name: nameOf(lesson), key: m.key, classical: lesson.genre === "classical" };
+    app.innerHTML = '<div class="stack ws-wrap">' + tools + '<div class="ws-pages" id="wsPages"><div class="ws-scale"></div></div>' +
+      '<article class="paper">' + head + secsHTML + '<footer class="ws-foot"><span>國中閱讀學習站</span><span>〈' + esc(nameOf(lesson)) + "〉學習單</span></footer></article></div>";
+    pageRule("@page { size: A4 portrait; margin: 0; }");
+    layoutSheet();
+  }
+
+  // ------------------------------------------------------------ 學習單的 A4 排版
+  // 把學習單一頁一頁排進固定大小的 A4：同一大題不跨頁；每一頁剩下的高度補成書寫格線，
+  // 沒有書寫欄位的頁面補一塊筆記欄。排完以後畫面上的 .pg 就是印出來的每一頁。
+  // 書寫格線一行 42px（約 1.1 公分），為了湊成整數行可以在 39～48px 之間調整；GAP 是大題的間距；空位至少 166px（標題加三行）才補筆記欄
+  var LINE = 42, LINE_MIN = 39, LINE_MAX = 48, GAP = 18, NOTE_MIN = 166;
+  var ITEMS = { quiz: [".ws-mc", ""], deep: [".ws-q", ""], sf: [".fill-row", ".ws-rows"] };   // 一整頁都放不下時，可以切開的小題
+  var READ_NOTE = ["閱讀筆記", "不懂的詞語、想問的問題、喜歡的句子，記在這裡。", "不懂的字詞、自己試著翻譯的句子、想問的問題，記在這裡。"];
+  var NOTES = { read: READ_NOTE, rate: READ_NOTE, quiz: ["訂正", "答錯的題目，回文章找出根據，寫下正確的答案和理由。"], other: ["筆記", "老師講解的重點、自己想補充的，記在這裡。"] };
+  var sheetSrc = null, sheetTimer = 0;
+  function mk(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
+  function box(e) { return e.getBoundingClientRect(); }
+  function setLines(el, n, pitch) { var x = ""; for (var i = 0; i < n; i++) x += "<i></i>"; el.innerHTML = x; el.style.height = (n * (pitch || LINE)) + "px"; }
+  function areaOf(el) { return { n: el.children.length, max: +el.getAttribute("data-max") || 99, w: +el.getAttribute("data-w") || 1, h: parseFloat(el.style.height) || 0 }; }
+  // 把多出來的高度換成行數，分給這一頁的書寫欄位：行數少的先拿，拿到上限為止。
+  // 回傳每一欄最後有幾行（rows）、每一行多高（pitch）、分完還剩多少（left）
+  function shareRows(areas, free) {
+    var rows = areas.map(function (a) { return a.n; }), base = 0, cap = 0, avail = free;
+    areas.forEach(function (a) { base += a.n; cap += a.max; avail += a.h; });
+    if (!base) return { rows: rows, pitch: LINE, left: free };
+    var want = Math.round(avail / LINE);
+    if (avail / want < LINE_MIN) want--;
+    want = Math.max(base, Math.min(want, cap));
+    for (var extra = want - base; extra > 0; extra--) {
+      var best = -1, bv = 1e9;
+      areas.forEach(function (a, i) { var v = rows[i] / a.w; if (rows[i] < a.max && v < bv) { bv = v; best = i; } });
+      rows[best]++;
+    }
+    var pitch = Math.min(avail / want, LINE_MAX);
+    return { rows: rows, pitch: pitch, left: avail - want * pitch };
+  }
+  function pageRule(css) {
+    var st = document.getElementById("pageRule");
+    if (!css) { if (st) st.parentNode.removeChild(st); return; }
+    if (!st) { st = mk("style"); st.id = "pageRule"; document.head.appendChild(st); }
+    if (st.textContent !== css) st.textContent = css;
+  }
+  // 把一段文字從第 n 行後面切開：回傳前 n 行（新的段落），原來的 p 留下後面的行
+  function splitPara(p, n, lh) {
+    var top = box(p).top, w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT, null, false), nodes = [], total = 0, t;
+    while ((t = w.nextNode())) if (t.nodeValue.length) { nodes.push([t, total]); total += t.nodeValue.length; }
+    if (!total) return null;
+    var r = document.createRange();
+    function at(k) { var i = nodes.length - 1; while (i > 0 && nodes[i][1] > k) i--; return [nodes[i][0], k - nodes[i][1]]; }
+    function lineOf(k) {   // 第 k 個字排在第幾行（從 0 算起）
+      var a = at(k); r.setStart(a[0], a[1]); r.setEnd(a[0], a[1] + 1);
+      var rc = r.getClientRects()[0];
+      return rc ? Math.floor((rc.top + rc.height / 2 - top) / lh) : (k > 0 ? lineOf(k - 1) : 0);
+    }
+    var lo = 0, hi = total - 1;
+    while (lo < hi) { var mid = (lo + hi) >> 1; if (lineOf(mid) >= n) hi = mid; else lo = mid + 1; }
+    var cut = at(lo), a = p.cloneNode(false);
+    r.setStart(p, 0); r.setEnd(cut[0], cut[1]);
+    a.appendChild(r.extractContents());
+    a.classList.add("part-a"); p.classList.add("part-b");
+    return a;
+  }
+  function buildPages(scale, src, dens) {
+    scale.innerHTML = "";
+    var tmp = mk("div"); tmp.innerHTML = src.head + src.secs;
+    var head = tmp.firstElementChild, secs = [].slice.call(tmp.children, 1);
+    var pages = [], frames = [], fi = -1, cur = null, sig = [];
+    [].forEach.call(tmp.querySelectorAll(".mm"), function (e) { e.classList.add("mm-h"); });
+    [].forEach.call(tmp.querySelectorAll(".ws-lines"), function (e) { setLines(e, +e.getAttribute("data-min"), LINE_MIN); });   // 先用最少的行數、最窄的行距排，排完再補
+    [].forEach.call(tmp.querySelectorAll(".reading"), function (e) {
+      e.classList.add("d-" + dens);
+      if (e.classList.contains("verse") && e.querySelectorAll(".sent").length > 16) e.classList.add("two");   // 長詩排成兩欄
+    });
+
+    // 一頁 = 一個放內容的框（.pg-col）＋頁尾。頁尾先放好字，量高度的時候才不會少算
+    function addPage() {
+      var pg = mk("section", "pg"), col = mk("div", "pg-col"), foot = mk("footer", "pg-foot");
+      col._pg = pages.length;
+      foot.innerHTML = "<span>國中閱讀學習站・學習單" + (src.key ? "（教師解答）" : "") + "</span><span></span>";
+      pg.appendChild(col); pg.appendChild(foot); scale.appendChild(pg); pages.push(pg); frames.push(col);
+      if (pages.length === 1) col.appendChild(head);
+    }
+    function next() { fi++; if (fi >= frames.length) addPage(); cur = frames[fi]; }
+    function fits() { var l = cur.lastElementChild; return !l || box(l).bottom <= box(cur).bottom + 0.6; }
+    function empty() { return !cur.firstElementChild || (cur.children.length === 1 && cur.firstElementChild === head); }
+    function put(node) { cur.appendChild(node); if (fits()) return true; cur.removeChild(node); return false; }
+    function shrink(node) {   // 最後的辦法：空白的一整頁也放不下，就縮小到剛好放得下
+      var room = box(cur).bottom - box(node).top, h = box(node).height;
+      if (h > room && room > 0) node.style.zoom = Math.max(0.4, Math.floor(room / h * 1000) / 1000);
+    }
+    function placeWhole(sec) {
+      while (!put(sec)) {
+        if (empty() && cur._pg > 0) { cur.appendChild(sec); shrink(sec); return; }
+        next();
+      }
+    }
+    function contOf(part, sel) { return sel ? part.querySelector(sel) : part; }
+    // 把大題的小題一個一個放進去；cross = false 時要整題放在這一頁（放不下就復原，回傳 false），cross = true 時放不下的接到下一頁
+    function span(sec, spec, cross) {
+      var fi0 = fi, cont = contOf(sec, spec[1]), items = [].slice.call(cont.querySelectorAll(":scope > " + spec[0])), parts = [sec], part = sec, i = 0;
+      items.forEach(function (x) { cont.removeChild(x); });
+      for (;;) {
+        var i0 = i, fresh = empty();
+        cur.appendChild(part);
+        while (i < items.length) { cont.appendChild(items[i]); if (!fits()) { cont.removeChild(items[i]); break; } i++; }
+        if (i === i0 && fresh && cur._pg > 0) { cont.appendChild(items[i++]); shrink(part); }   // 一小題就比一整頁高
+        if (i >= items.length) return true;
+        if (!cross) {
+          parts.forEach(function (p) { if (p.parentNode) p.parentNode.removeChild(p); });
+          cont = contOf(sec, spec[1]); items.forEach(function (x) { cont.appendChild(x); });
+          fi = fi0; cur = frames[fi];
+          return false;
+        }
+        if (i === i0) cur.removeChild(part);
+        else {
+          part = sec.cloneNode(false); part.classList.add("cont"); parts.push(part);
+          var more = mk("p", "ws-more"); more.textContent = "（接上一頁）" + sec.querySelector("h2").textContent.replace(/\s+/g, " ").split(" ")[0]; part.appendChild(more);
+          if (spec[1]) part.appendChild(contOf(sec, spec[1]).cloneNode(false));
+          cont = contOf(part, spec[1]);
+        }
+        next();
+      }
+    }
+    function placeSec(sec) {
+      var k = sec.getAttribute("data-k"), spec = ITEMS[k];
+      if (k === "read" && !sec.querySelector(".reading.two")) return placeRead(sec);
+      if (put(sec)) return;
+      if (!spec) return placeWhole(sec);
+      if (span(sec, spec, false)) return;
+      if (!empty()) { next(); if (put(sec) || span(sec, spec, false)) return; }
+      span(sec, spec, true);
+    }
+    // 文章可以跨頁：一段一段放，放不下的那一段從行與行之間切開
+    function placeRead(sec) {
+      var art = sec.querySelector(".reading"), verse = art.classList.contains("verse"), items = [].slice.call(art.children), part = sec, body = art, i = 0, guard = 0;
+      items.forEach(function (x) { art.removeChild(x); });
+      var fresh = empty();
+      cur.appendChild(part);
+      while (i < items.length && guard++ < 300) {
+        var it = items[i], rest = null, limit = box(cur).bottom + 0.6;
+        body.appendChild(it);
+        if (fits()) { i++; continue; }
+        if (!it.classList.contains("para")) { body.removeChild(it); rest = it; }
+        else if (verse) {
+          var sents = [].slice.call(it.children), keep = 0;
+          while (keep < sents.length && box(sents[keep]).bottom <= limit) keep++;
+          if (sents.length - keep < 2) keep = sents.length - 2;
+          if (keep < 2) { body.removeChild(it); rest = it; }
+          else { rest = it.cloneNode(false); for (var j = keep; j < sents.length; j++) rest.appendChild(sents[j]); it.classList.add("part-a"); }
+        } else {
+          var lh = parseFloat(getComputedStyle(it).lineHeight), total = Math.round(box(it).height / lh), n = Math.floor((limit - box(it).top) / lh), a = null;
+          if (total - n < 2) n = total - 2;      // 不讓最後一行單獨掉到下一頁
+          if (n >= 2) a = splitPara(it, n, lh);   // 也不讓第一行單獨留在頁尾
+          if (a) {
+            body.insertBefore(a, it); body.removeChild(it);
+            if (Math.abs(box(a).height - n * lh) > 1.5 || !fits()) {   // 切完行數對不上：整段移到下一頁
+              while (a.lastChild) it.insertBefore(a.lastChild, it.firstChild);
+              it.classList.remove("part-b"); body.removeChild(a);
+            }
+          } else body.removeChild(it);
+          rest = it;
+        }
+        items[i] = rest;
+        if (!body.firstElementChild) {
+          if (fresh && cur._pg > 0) { body.appendChild(rest); shrink(part); i++; continue; }   // 空白的一整頁也放不下
+          cur.removeChild(part);
+        } else {
+          part = sec.cloneNode(false); part.classList.add("cont");
+          body = art.cloneNode(false); part.appendChild(body);
+        }
+        next(); fresh = empty();
+        cur.appendChild(part);
+      }
+    }
+    // 每一頁剩下的高度：先分給書寫格線；沒有書寫欄位（或都夠長了）就補筆記欄；零頭平均分給每一行
+    function fillFrame(f) {
+      var last = f.lastElementChild; if (!last) return;
+      var free = function () { return box(f).bottom - box(f.lastElementChild).bottom; }, left;
+      f.classList.add("loose");                       // 放得下就用寬鬆的填空列
+      if (free() < -0.6) f.classList.remove("loose");
+      left = free();
+      if (src.lines) {
+        var areas = [].slice.call(f.querySelectorAll(".ws-lines")), sh = shareRows(areas.map(areaOf), left);
+        if (sh.left >= NOTE_MIN) {
+          var txt = NOTES[last.getAttribute("data-k")] || NOTES.other, note = mk("section", "ws-sec note");
+          note.setAttribute("data-k", "note");
+          note.innerHTML = "<h2>" + txt[0] + " <small>" + (src.classical && txt[2] || txt[1]) + '</small></h2><div class="ws-lines" aria-hidden="true"></div>';
+          areas.forEach(function (a, i) { setLines(a, sh.rows[i], sh.pitch); });
+          setLines(note.lastElementChild, 3, LINE_MIN);
+          f.appendChild(note); areas.push(note.lastElementChild);
+          sh = shareRows(areas.map(areaOf), free());
+        }
+        areas.forEach(function (a, i) { setLines(a, sh.rows[i], sh.pitch); });
+        left = free();
+      }
+      if (left > 6 && f.querySelector(':scope > [data-k="sf"], :scope > [data-k="mm"], :scope > [data-k="quiz"]')) f.classList.add("stretch");
+    }
+    // 排版以前先算：後面幾大題在哪裡換頁最好。每一種換法都算一次分數（頁數最重要，其次是空位怎麼用、同一類的題目有沒有在同一頁）
+    function planBreaks(rest, readEnd) {
+      var n = rest.length, ks = [], hs = [], grow = [], ar = [], y0 = cur.lastElementChild ? box(cur.lastElementChild).bottom - box(cur).top : 0, H = box(cur).height, best = null;
+      rest.forEach(function (sec) {   // 量每一大題最省要多高、換成寬鬆的填空列會再多多少
+        cur.appendChild(sec); hs.push(box(sec).height);
+        cur.classList.add("loose"); grow.push(box(sec).height - hs[hs.length - 1]); cur.classList.remove("loose");
+        cur.removeChild(sec);
+        ks.push(sec.getAttribute("data-k")); ar.push([].map.call(sec.querySelectorAll(".ws-lines"), areaOf));
+      });
+      for (var mask = 0; mask < (1 << n); mask++) {
+        var fr = [{ ks: readEnd ? ["read"] : [], used: y0, ar: [], grow: 0 }], F = fr[0], at = {}, cost = 0, bits = 0, j;
+        for (j = 0; j < n; j++) {
+          var forced = mask >> j & 1;
+          bits += forced;
+          if (F.used > 0 && (forced || F.used + GAP + hs[j] > H + 0.6)) { F = { ks: [], used: 0, ar: [], grow: 0 }; fr.push(F); }
+          F.used += (F.used > 0 ? GAP : 0) + hs[j]; F.grow += grow[j]; F.ks.push(ks[j]); F.ar = F.ar.concat(ar[j]); at[ks[j]] = fr.length - 1;
+        }
+        fr.forEach(function (X, xi) {
+          var left = H - X.used, has = function (k) { return X.ks.indexOf(k) >= 0; }, fill = has("sf") || has("mm");
+          if (left < 0) { cost += 3000; return; }
+          if (left >= X.grow) left -= X.grow; else cost += 6;        // 這一頁只放得下最省的填空列
+          if (fill && (has("learn") || has("quiz") || has("deep"))) cost += 60;   // 填空和後面的題目擠在同一頁
+          if (fill && (has("read") || has("rate") && readEnd)) cost += 40;   // 填空和文章擠在同一頁（不附文章時，自評和填空放一起沒關係）
+          if (X.ks.length === 1 && has("learn")) cost += 60;          // 「我學到了」自己占一頁
+          if (!src.lines) { cost += left / 50; return; }
+          var sh = shareRows(X.ar, left);
+          sh.rows.forEach(function (r, i) {
+            if (X.ar[i].w === 1 && r < 4) cost += 10 * (4 - r);       // 深度提問每題最好有四行以上
+            if (X.ar[i].w < 1 && r < 4) cost += 6;                    // 「我學到了」最好也有四行
+          });
+          left = sh.left;
+          if (left >= NOTE_MIN) cost += (xi === 0 && readEnd ? 10 + left / 16 : 24 + left / 8);   // 要補筆記欄；文章那一頁的閱讀筆記比較用得到
+          else if (fill || has("quiz")) cost += left / 16;
+          else cost += left / 5;
+        });
+        cost += 100 * fr.length + bits * 0.5;
+        if (at.sf !== undefined && at.sf !== at.mm) cost += 80;       // 文章結構和心智圖是同一類，最好同一頁
+        if (readEnd && at.rate) cost += 40;                           // 自評要緊跟在文章後面
+        if (at.quiz !== undefined && at.learn !== undefined && at.quiz !== at.learn) cost += 30;
+        if (!best || cost < best[0] - 1e-6) best = [cost, mask];
+      }
+      return best ? best[1] : 0;
+    }
+
+    next();
+    var rest = secs.slice(), readEnd = false;
+    if (rest.length && rest[0].getAttribute("data-k") === "read") { placeSec(rest.shift()); sig.push("read" + fi); readEnd = true; }
+    var plan = planBreaks(rest, readEnd);
+    rest.forEach(function (sec, j) {
+      if ((plan >> j & 1) && !empty()) next();
+      placeSec(sec); sig.push(sec.getAttribute("data-k") + fi);
+    });
+    frames.forEach(fillFrame);
+    // 詩句折行的數量也算進結果：行距放寬以後多折了幾行，就不算「排法一樣」
+    var wraps = 0;
+    [].forEach.call(scale.querySelectorAll(".reading.verse .sent"), function (e) { if (box(e).height > parseFloat(getComputedStyle(e).lineHeight) * 1.5) wraps++; });
+    sig.push("w" + wraps);
+    pages.forEach(function (pg, i) {
+      pg.lastElementChild.lastElementChild.textContent = "〈" + src.name + "〉　第 " + (i + 1) + " 頁，共 " + pages.length + " 頁";
+    });
+    return pages.length + "|" + sig.join(",");
+  }
+  function fitSheet() {
+    var host = $("#wsPages"); if (!host || !sheetSrc) return;
+    var w = host.clientWidth, pw = 210 * 96 / 25.4;   // A4 的寬度
+    host.firstElementChild.style.setProperty("--z", w ? Math.min(1, Math.floor(w / pw * 1000) / 1000) : 1);
+  }
+  function layoutSheet() {
+    var host = $("#wsPages"), src = sheetSrc;
+    if (!host || !src) return;
+    var scale = host.firstElementChild, dens = ["28", "30", "32", "36", "40"], pick = 0, built = 0;
+    host.classList.add("measuring"); scale.style.setProperty("--z", "1");
+    // 文章的行距有五種鬆緊。先用最緊的排一次當基準，再一級一級放寬：頁數不變、每一大題也還在原來那一頁，就用寬鬆的
+    var base = buildPages(scale, src, dens[0]);
+    for (var i = 1; i < dens.length; i++) { built = i; if (buildPages(scale, src, dens[i]) === base) pick = i; else break; }
+    if (built !== pick) buildPages(scale, src, dens[pick]);
+    host.classList.remove("measuring");
+    host.setAttribute("data-ready", document.fonts && document.fonts.status === "loading" ? "0" : "1");
+    var count = $("#wsCount"); if (count) count.textContent = "列印是 A4 直式，共 " + scale.children.length + " 頁";
+    fitSheet();
+  }
+  // 字型是邊用邊載入的；載完以後字的寬度會變，要重排一次
+  function relayoutSheet() {
+    clearTimeout(sheetTimer);
+    sheetTimer = setTimeout(function () { if (view.name === "sheet" && $("#wsPages")) layoutSheet(); }, 40);
   }
 
   // ------------------------------------------------------------ home（文章庫）
@@ -1169,6 +1460,7 @@
     });
     if (!(view.name === "read" && view.from === "teacher")) document.body.classList.remove("project");
     if (view.name !== "lesson") { clearInterval(r1Timer); }
+    if (view.name !== "sheet") { pageRule(""); sheetSrc = null; }
     document.body.classList.toggle("in-lesson", view.name === "lesson");
     ({ home: renderHome, profile: renderProfile, lesson: renderLesson, read: renderRead, sheet: renderSheet, journey: renderJourney, teacher: renderTeacher, join: renderJoin }[view.name] || renderHome)();
     syncRoute();
@@ -1316,6 +1608,8 @@
     var k = e.target.getAttribute && e.target.getAttribute("data-toggle"); if (k) view.open[k] = e.target.open;
   }, true);
   window.addEventListener("resize", closePop);
+  window.addEventListener("resize", fitSheet);
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", relayoutSheet);
   window.addEventListener("popstate", function () { applyRoute(); render(); });
 
   // ------------------------------------------------------------ boot
