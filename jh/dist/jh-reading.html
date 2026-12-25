@@ -3199,6 +3199,21 @@ window.JHR_DATA = {"lessons":[{"id":"jh-t03","order":1,"title":"夏夜","sub":"�
       return '<li><button class="' + cls + '" data-action="go" data-stage="' + s[0] + '"' + (i > reached && !view.preview ? " disabled" : "") + (i === now ? ' aria-current="step"' : "") + '><span class="n">' + (i < reached && i !== now || (p.finished && i !== now) ? "✓" : i + 1) + "</span>" + s[1] + "</button></li>";
     }).join("") + "</ol>";
   }
+  // 把目前步驟移到步驟列中間。只捲步驟列自己：用 scrollIntoView 會連整頁一起捲回步驟列，
+  // 學生每點一次答案畫面就跳回上面。
+  function centerStep() {
+    var strip = $(".steps"), cur = strip && strip.querySelector(".now");
+    if (!cur) return;
+    var s = strip.getBoundingClientRect(), c = cur.getBoundingClientRect();
+    strip.scrollLeft += c.left - s.left - (s.width - c.width) / 2;
+  }
+  // 換題之後把題目帶回畫面上緣；題目開頭本來就看得到就不動。
+  function showTop(el) {
+    if (!el) return;
+    var bar = $(".topbar"), off = 8, top = el.getBoundingClientRect().top;
+    if (bar && window.getComputedStyle(bar).position === "sticky") off += bar.getBoundingClientRect().height;
+    if (top < off || top > window.innerHeight * 0.6) window.scrollBy(0, top - off);
+  }
   function renderLesson() {
     var lesson = curLesson(), p = curProgress();
     if (!lesson || !p) { view.name = "home"; return renderHome(); }
@@ -3209,7 +3224,7 @@ window.JHR_DATA = {"lessons":[{"id":"jh-t03","order":1,"title":"夏夜","sub":"�
       '<div class="row no-print">' + fsCtl() + '<button class="btn small" data-action="nav" data-view="' + (view.preview ? "teacher" : "home") + '">' + (view.preview ? "回教師端" : "回文章庫") + "</button></div></header>";
     var body = { r1: stageR1, r2: stageR2, r3: stageR3, sf: stageSF, mm: stageMM, learn: stageLearn, quiz: stageQuiz, done: stageDone }[view.stage](lesson, p);
     app.innerHTML = '<div class="stack">' + head + stepsHTML(p) + body + "</div>";
-    var cur = $(".steps .now"); if (cur && cur.scrollIntoView) { try { cur.scrollIntoView({ block: "nearest", inline: "center" }); } catch (e) { /* old browsers */ } }
+    centerStep();
     if (view.stage === "r1") startR1Timer(lesson, p);
     if (view.stage === "learn") bindLearn(lesson, p);
   }
@@ -3349,7 +3364,7 @@ window.JHR_DATA = {"lessons":[{"id":"jh-t03","order":1,"title":"夏夜","sub":"�
     var i = Math.min(p.quiz.i, n - 1), a = p.quiz.ans[i] || { done: false };
     return intro("檢核・選擇題", "回到文本找證據，再作答", "每題有兩次機會。第一次答錯會給提示，請回文章找線索再選。") +
       refHTML(lesson, "回文章找答案") +
-      '<div class="sheet panel"><div class="spread"><span class="muted small tnum">第 ' + (i + 1) + " / " + n + " 題</span>" + dotsHTML(lesson, p, i) + "</div>" + questionHTML(lesson, p, i, false) + "</div>" +
+      '<div class="sheet panel" id="quizPanel"><div class="spread"><span class="muted small tnum">第 ' + (i + 1) + " / " + n + " 題</span>" + dotsHTML(lesson, p, i) + "</div>" + questionHTML(lesson, p, i, false) + "</div>" +
       '<div class="sheet panel stage-foot"><div class="row"><button class="btn primary" data-action="next-q"' + (a.done ? "" : " disabled") + ">" + (i === n - 1 ? "看結果 →" : "下一題 →") + '</button><span class="muted small">' + (a.done ? "" : "選一個最適合的答案。") + "</span></div></div>";
   }
 
@@ -3748,6 +3763,8 @@ window.JHR_DATA = {"lessons":[{"id":"jh-t03","order":1,"title":"夏夜","sub":"�
 
   // ------------------------------------------------------------ render + routing
   function render() {
+    // 重畫不改變捲動位置；要換畫面位置的動作，會在 render() 之後自己捲。
+    var sx = window.pageXOffset, sy = window.pageYOffset;
     closePop();
     var who = me();
     $("#whoChip").textContent = who ? (who.seat ? who.seat + " 號 " : "") + who.name : "選擇學生";
@@ -3761,6 +3778,7 @@ window.JHR_DATA = {"lessons":[{"id":"jh-t03","order":1,"title":"夏夜","sub":"�
     document.body.classList.toggle("in-lesson", view.name === "lesson");
     ({ home: renderHome, profile: renderProfile, lesson: renderLesson, read: renderRead, journey: renderJourney, teacher: renderTeacher, join: renderJoin }[view.name] || renderHome)();
     syncRoute();
+    if (window.pageXOffset !== sx || window.pageYOffset !== sy) window.scrollTo(sx, sy);
   }
   function routeOf() {
     if (view.name === "lesson" && !view.preview) return "lesson=" + view.lessonId;
@@ -3837,7 +3855,7 @@ window.JHR_DATA = {"lessons":[{"id":"jh-t03","order":1,"title":"夏夜","sub":"�
     "next-q": function () {
       var p = curProgress(), lesson = curLesson();
       p.quiz.i = Math.min(p.quiz.i, lesson.questions.length - 1) + 1; persist();
-      if (p.quiz.i >= lesson.questions.length) advanceTo("done"); else { render(); window.scrollTo(0, 0); }
+      if (p.quiz.i >= lesson.questions.length) advanceTo("done"); else { render(); showTop($("#quizPanel")); }
     },
     submit: function () { submitLesson(); },
     redo: function (el) {
