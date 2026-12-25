@@ -438,6 +438,17 @@ details.ref .reading { padding-top: 6px; font-size: calc(1.02rem * var(--fs)); l
 .quote { font-family: var(--f-read); font-size: 1.05rem; line-height: 1.9; border-left: 4px solid var(--accent); padding: 4px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .review-q { border-top: 1px dashed var(--rule-strong); padding-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .review-q:first-of-type { border-top: 0; padding-top: 0; }
+/* 完成頁「接著讀」和教師端「相近的文章」 */
+.pair-row { display: flex; gap: 14px; align-items: center; justify-content: space-between; border-top: 1px dashed var(--rule-strong); padding-top: 12px; }
+.pair-row:first-of-type { border-top: 0; padding-top: 0; }
+.pair-row > div { min-width: 0; }
+.pair-row p { margin: 4px 0 0; }
+.pair-row .btn { flex: none; }
+.pair-row .nowrap { white-space: nowrap; }
+@media (max-width: 560px) { .pair-row { flex-direction: column; align-items: flex-start; } }
+.pair-list ul { margin: 4px 0 0; padding-left: 1.3em; }
+.pair-list li { margin: 3px 0; }
+.linkish { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .ans-list { margin: 0; padding-left: 1.4em; }
 .ans-list li { margin: 2px 0; }
 .ans-list li.right { color: var(--good); font-weight: 700; }

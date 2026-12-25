@@ -8,10 +8,10 @@
 
   // ------------------------------------------------------------ constants
   var STORE_KEY = "rlq.jh.v1";
-  var CATS = [["textbook", "課本・習作"], ["exam", "考卷"], ["test", "學力測驗"]];
-  var CAT_NAME = { textbook: "課本・習作", exam: "考卷", test: "學力測驗" };
-  var CAT_NOTE = { textbook: "課文，以及課本、習作裡的閱讀文章", exam: "平時測驗卷、隨堂卷和段考卷的閱讀題組", test: "縣市學力檢測等大型測驗的閱讀題組，保留原題" };
-  var CAT_CLS = { textbook: "c2", exam: "c3", test: "c1" };
+  var CATS = [["textbook", "課本・習作"], ["exam", "考卷"], ["test", "學力測驗"], ["extra", "延伸選讀"]];
+  var CAT_NAME = { textbook: "課本・習作", exam: "考卷", test: "學力測驗", extra: "延伸選讀" };
+  var CAT_NOTE = { textbook: "課文，以及課本、習作裡的閱讀文章", exam: "平時測驗卷、隨堂卷和段考卷的閱讀題組", test: "縣市學力檢測等大型測驗的閱讀題組，保留原題", extra: "課外的經典短文，難度和學習重點跟前面的文章相近" };
+  var CAT_CLS = { textbook: "c2", exam: "c3", test: "c1", extra: "c4" };
   var GENRES = [["classical", "文言文"], ["prose", "白話文"], ["poem", "新詩"], ["argue", "議論文"], ["info", "資訊文本"]];
   var GENRE_NAME = { classical: "文言文", prose: "白話文", poem: "新詩", argue: "議論文", info: "資訊文本" };
   var STAGES = [
@@ -57,6 +57,18 @@
   var TITLE_COUNT = {}; LESSONS.forEach(function (l) { TITLE_COUNT[l.title] = (TITLE_COUNT[l.title] || 0) + 1; });
   // 同名的文章（例如兩課〈論語選〉）在清單裡加上副標，才分得出來
   function nameOf(l) { return l.title + (TITLE_COUNT[l.title] > 1 && l.sub ? "：" + l.sub : ""); }
+  // 相近的文章：文章可以用 pair 列出難度和學習重點相近的文章（[[id, 相近的理由], ...]）。
+  // 這裡整理成雙向的對照表：甲列了乙，乙的頁面也會出現甲；指到沒有打包進來的文章就略過。
+  var PAIRS = {};
+  function addPair(a, b, why) {
+    if (a === b || !lessonById(a) || !lessonById(b)) return;
+    var list = PAIRS[a] || (PAIRS[a] = []);
+    for (var i = 0; i < list.length; i++) if (list[i].id === b) return;
+    list.push({ id: b, why: why });
+  }
+  LESSONS.forEach(function (l) { (l.pair || []).forEach(function (x) { addPair(l.id, x[0], x[1]); }); });
+  LESSONS.forEach(function (l) { (l.pair || []).forEach(function (x) { addPair(x[0], l.id, x[1]); }); });
+  function pairsOf(lesson) { return PAIRS[lesson.id] || []; }
   function me() { return store.current ? store.profiles[store.current] : null; }
   function newProgress() {
     return {
@@ -633,6 +645,19 @@
         }).join("") + (deepLeft(lesson, p) && !view.preview ? '<div><button class="btn small" data-action="go" data-stage="think">回去把深度提問寫完</button></div>' : "") + "</div>" : "") +
       (wrong.length ? '<div class="sheet panel"><h3>第一次沒答對的題目</h3>' + wrong.map(function (i) { return '<div class="review-q">' + questionHTML(lesson, p, i, true) + "</div>"; }).join("") + "</div>" : "");
   }
+  // 完成頁的「接著讀」：難度和學習重點相近的文章
+  function pairHTML(lesson, who) {
+    var list = pairsOf(lesson);
+    if (!list.length) return "";
+    return '<div class="sheet panel"><div class="spread"><h3>接著讀</h3><span class="muted small">難度和學習重點相近的文章</span></div>' +
+      list.map(function (x) {
+        var l = lessonById(x.id), st = statusOf(view.preview ? null : who, l);
+        return '<div class="pair-row"><div><div class="row" style="gap:6px">' + chipsOf(l) +
+          (st.kind === "done" ? '<span class="chip good">已完成</span>' : st.kind === "doing" ? '<span class="chip">讀到一半</span>' : "") + "</div>" +
+          "<p><b>" + esc(nameOf(l)) + "</b>" + (l.author ? ' <span class="muted small nowrap">' + esc(l.author) + "</span>" : "") + '</p><p class="small">' + esc(x.why) + "</p></div>" +
+          '<button class="btn small" data-action="' + (view.preview ? "preview" : "open") + '" data-id="' + esc(l.id) + '">' + (st.kind === "done" ? "看結果" : st.kind === "doing" ? "繼續讀" : "讀這篇") + " →</button></div>";
+      }).join("") + "</div>";
+  }
   function stageDone(lesson, p) {
     var who = me(), submit = "";
     if (!view.preview && who && who.classCode) {
@@ -640,7 +665,7 @@
         : p.submitState === "sending" ? '<span class="chip">繳交中…</span>'
         : '<button class="btn primary" data-action="submit">繳交給老師</button>' + (p.submitState === "error" ? '<span class="chip bad">' + esc(p.submitError || "繳交失敗") + "</span>" : "");
     }
-    return intro("完成", "〈" + esc(lesson.title) + "〉讀完了", "三遍閱讀、兩張整理圖表、選擇題和深度提問都完成了。") + resultHTML(lesson, p) +
+    return intro("完成", "〈" + esc(lesson.title) + "〉讀完了", "三遍閱讀、兩張整理圖表、選擇題和深度提問都完成了。") + resultHTML(lesson, p) + pairHTML(lesson, who) +
       '<div class="sheet panel stage-foot"><div class="row">' + submit +
       '<button class="btn' + (submit ? "" : " primary") + '" data-action="read" data-id="' + esc(lesson.id) + '">複習：三種版本自由切換</button>' +
       '<button class="btn" data-action="sheet" data-mode="mine" data-id="' + esc(lesson.id) + '">我的學習單</button>' +
@@ -1003,7 +1028,11 @@
     return select +
       '<div class="sheet panel"><div class="row" style="gap:6px">' + chipsOf(lesson) + "</div><h2>" + esc(lesson.title) + (lesson.sub ? '<span class="muted" style="font-size:.7em">　' + esc(lesson.sub) + "</span>" : "") + "</h2>" +
       '<p class="muted small">' + esc(bylineOf(lesson)) + (bylineOf(lesson) ? "・" : "") + "出處：" + esc(lesson.source) + "・" + lessonChars(lesson) + " 字・注釋 " + c.notes + " 個・語譯或解說 " + c.trs + " 句</p>" +
-      '<div class="row"><button class="btn primary" data-action="read" data-from="teacher" data-id="' + esc(lesson.id) + '">三種版本・投影閱讀</button><button class="btn" data-action="preview" data-id="' + esc(lesson.id) + '">以學生身分試做（不記錄）</button></div></div>' +
+      '<div class="row"><button class="btn primary" data-action="read" data-from="teacher" data-id="' + esc(lesson.id) + '">三種版本・投影閱讀</button><button class="btn" data-action="preview" data-id="' + esc(lesson.id) + '">以學生身分試做（不記錄）</button></div>' +
+      (pairsOf(lesson).length ? '<div class="pair-list small"><b>相近的文章</b>（學生讀完這篇，完成頁會推薦接著讀）<ul>' + pairsOf(lesson).map(function (x) {
+        var l = lessonById(x.id);
+        return '<li><button class="linkish" data-action="tlesson" data-id="' + esc(l.id) + '">〈' + esc(nameOf(l)) + "〉</button><span class=\"muted\">（" + esc(CAT_NAME[l.category]) + "）</span>" + esc(x.why) + "</li>";
+      }).join("") + "</ul></div>" : "") + "</div>" +
       '<div class="sheet panel"><h3>段落結構</h3><div class="tablewrap"><table class="summary-table"><thead><tr><th>段落</th><th>小標</th><th>大意</th></tr></thead><tbody>' +
       lesson.sections.map(function (s) { return "<tr><td><b>" + esc(s.label) + "</b></td><td>" + esc(s.title) + "</td><td>" + esc(s.summary) + "</td></tr>"; }).join("") + "</tbody></table></div></div>" +
       '<div class="sheet panel"><h3>結構填空解答</h3>' + structHTML(lesson, blankP.sf, null, true) + '<p class="muted small">干擾詞：' + esc((lesson.structFill.extra || []).join("、")) + "</p></div>" +
@@ -1190,6 +1219,7 @@
     nav: function (el) { goNav(el.dataset.view); },
     open: function (el) { openLesson(el.dataset.id); },
     preview: function (el) { openLesson(el.dataset.id, true); },
+    tlesson: function (el) { view.tLesson = el.dataset.id; render(); window.scrollTo(0, 0); },
     read: function (el) { openRead(el.dataset.id, el.dataset.from || (view.preview ? "teacher" : "")); },
     go: function (el) { advanceTo(el.dataset.stage); },
     rate: function (el) { var p = curProgress(); p[el.dataset.which].rate = +el.dataset.v; persist(); render(); },

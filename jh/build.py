@@ -12,7 +12,7 @@ import glob, json, os, re, sys
 ROOT = os.path.dirname(os.path.abspath(__file__))
 p = lambda *a: os.path.join(ROOT, *a)
 
-CATEGORIES = {"textbook", "exam", "test"}
+CATEGORIES = {"textbook", "exam", "test", "extra"}
 GENRES = {"classical", "prose", "poem", "argue", "info"}
 THEMES = ["人生觀", "學習觀", "生命", "孝心", "思考"]
 NOTE = re.compile(r"\[\[(.+?)\]\]")
@@ -88,6 +88,11 @@ def check(lesson, name):
                 errs.append("深度提問第 %d 題缺少 %s" % (i, k))
         if not 2 <= len(d.get("tips", [])) <= 4:
             errs.append("深度提問第 %d 題的思考提示 tips 要有 2 到 4 個" % i)
+    for i, x in enumerate(lesson.get("pair", []), 1):
+        if not (isinstance(x, list) and len(x) == 2 and all(isinstance(v, str) and v for v in x)):
+            errs.append("pair 第 %d 項的格式要是 [文章 id, 相近的理由]" % i)
+        elif x[0] == lesson["id"]:
+            errs.append("pair 不能指向自己")
     if os.path.splitext(os.path.basename(name))[0] != lesson["id"]:
         errs.append("檔名和 id 不一致")
     return errs
@@ -111,6 +116,10 @@ for f in sorted(glob.glob(p("data", "lessons", "*.json"))):
 if bad:
     sys.exit("有 %d 篇文章需要修正，尚未打包。" % bad)
 lessons.sort(key=lambda d: (d.get("order", 999), d["id"]))
+ids = {d["id"] for d in lessons}
+loose = ["%s→%s" % (d["id"], x[0]) for d in lessons for x in d.get("pair", []) if x[0] not in ids]
+if loose:
+    print("提醒：pair 指到的文章不在這次打包裡，網站上會自動略過：" + "、".join(loose))
 
 data_js = "window.JHR_DATA = " + json.dumps({"lessons": lessons}, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/") + ";\n"
 open(p("data.js"), "w", encoding="utf-8").write(data_js)
